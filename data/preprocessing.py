@@ -118,67 +118,26 @@ class Preprocessing:
             self.name_subsets,
         ):
             # read csv
-            df_raw_train = pd.read_csv(train_csv)
-            df_raw_test = pd.read_csv(test_csv)
-            df_rul = pd.read_csv(rul_csv)
+            df_raw_train = pd.read_csv(train_csv).astype(float)
+            df_raw_test = pd.read_csv(test_csv).astype(float)
+            df_rul = pd.read_csv(rul_csv).astype(float)
 
             # eliminate the constant columns
             columns_elim = self.column_constant()[name_subset]
             df_raw_train = df_raw_train.drop(columns=columns_elim)
             df_raw_test = df_raw_test.drop(columns=columns_elim)
 
-            # engine
-            engines = df_raw_train.iloc[:, 0].unique()
-            df_train_scaled = []
-            df_test_scaled = []
-
-            for eng in engines:
-
-                # find the indices for each engine
-                indices_eng_train = np.where(df_raw_train.iloc[:, 0] == eng)[0]
-                # print("indices_eng_train:", indices_eng_train)
-                # print(eng)
-                indices_eng_test = np.where(df_raw_test.iloc[:, 0] == eng)[0]
-                # print(eng)
-                # print("indices_eng_test shape:", indices_eng_test.shape)
-                # print("indices_eng_test:", indices_eng_test)
-
-                # indexing each engine
-                df_eng_train = df_raw_train.iloc[indices_eng_train, :]
-                df_eng_test = df_raw_test.iloc[indices_eng_test, :]
-
-                # scale each engine
-                if len(indices_eng_test) > 0:
-                    if normalize:
-                        scaler = StandardScaler()
-                        colums_to_scale = df_raw_train.columns[2:]
-
-                        # copy the data
-                        df_eng_train_scaled = df_eng_train.copy()
-                        df_eng_test_scaled = df_eng_test.copy()
-
-                        df_eng_train_scaled[colums_to_scale] = scaler.fit_transform(
-                            df_eng_train_scaled[colums_to_scale]
-                        )
-                        df_eng_test_scaled[colums_to_scale] = scaler.transform(
-                            df_eng_test_scaled[colums_to_scale]
-                        )
-
-                    else:
-                        df_eng_train_scaled = df_eng_train
-                        df_eng_test_scaled = df_eng_test
-
-                    # append to a big scaled list
-                    df_train_scaled.append(df_eng_train_scaled)
-                    df_test_scaled.append(df_eng_test_scaled)
-
-            # concat the df
-            df_train_scaled = pd.concat(df_train_scaled, ignore_index=True)
-            df_test_scaled = pd.concat(df_test_scaled, ignore_index=True)
+            # normalize
+            if normalize:
+                scaler = StandardScaler()
+                df_raw_train.iloc[:, 2:] = scaler.fit_transform(
+                    df_raw_train.iloc[:, 2:]
+                )
+                df_raw_test.iloc[:, 2:] = scaler.transform(df_raw_test.iloc[:, 2:])
 
             # save to dict
-            train_data[name_subset] = df_train_scaled
-            test_data[name_subset] = df_test_scaled
+            train_data[name_subset] = df_raw_train
+            test_data[name_subset] = df_raw_test
             test_rul[name_subset] = df_rul
 
         return train_data, test_data, test_rul
@@ -329,11 +288,14 @@ if __name__ == "__main__":
 
     # print("scaler:", scaler)
 
-    # load_raw_data = preprocessing.load_raw_df_data(normalize=False)
+    load_raw_data = preprocessing.load_raw_df_data(normalize=True)
+    for i, j in load_raw_data[1].items():
+        print(i, j.shape)
+        print(j.head())
 
-    X_train, X_test, y_train, y_test, n_windows_pro_train_engines = (
-        preprocessing.windowing(normalize=True)
-    )
+    # X_train, X_test, y_train, y_test, n_windows_pro_train_engines = (
+    #     preprocessing.windowing(normalize=True)
+    # )
 
     # for i, j in X_train.items():
     #     print(i, j.shape)
@@ -351,13 +313,13 @@ if __name__ == "__main__":
 
     # b = y_test["FD004"]
     # print("b:", b)
-    n_checkpoints_pro_engines_dict = preprocessing.get_n_check_points_pro_engine(
-        n_checkpoint=100, ratios_dict=n_windows_pro_train_engines
-    )
-    for k, v in n_checkpoints_pro_engines_dict.items():
-        print(k)
-        print(v)
-        print(sum(v))
+    # n_checkpoints_pro_engines_dict = preprocessing.get_n_check_points_pro_engine(
+    #     n_checkpoint=1000, ratios_dict=n_windows_pro_train_engines
+    # )
+    # for k, v in n_checkpoints_pro_engines_dict.items():
+    #     print(k)
+    #     print(v)
+    #     print(sum(v))
 
     end = default_timer()
     print(end - start)
