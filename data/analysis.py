@@ -63,36 +63,44 @@ class Analysis(Preprocessing):
         """
         load the ts given name_subset, type_data, engine, feature, normalize
         """
-        # load data csv
-        path_csv = os.path.join(
-            self.path_cmapss_directory, f"{type_data}_{name_subset}.csv"
+        # load data csv train
+        path_train_csv = os.path.join(
+            self.path_cmapss_directory, f"train_{name_subset}.csv"
         )
-        df = pd.read_csv(path_csv)
+        df_train = pd.read_csv(path_train_csv).astype(float)
 
-        # check if plot single or multiple engine
+        # load data csv test
+        path_test_csv = os.path.join(
+            self.path_cmapss_directory, f"test_{name_subset}.csv"
+        )
+        df_test = pd.read_csv(path_test_csv).astype(float)
+
+        # normalize
+        if normalize:
+            scaler = StandardScaler()
+            df_train.iloc[:, 2:] = scaler.fit_transform(df_train.iloc[:, 2:])
+            df_test.iloc[:, 2:] = scaler.transform(df_test.iloc[:, 2:])
+
+        # check if train or test
+        df = df_train if type_data == "train" else df_test
+        
+        # # check if plot single or multiple engine
         if engine not in [None, "all"]:
             indices_engine = np.where(df.iloc[:, 0] == engine)[0]
             df = df.iloc[indices_engine, 2:]
             df = df.iloc[:, [feature - 2]] if feature not in [None, "all"] else df
 
-        # normalize
-        if normalize:
-            scaler = StandardScaler()
-            df = pd.DataFrame(scaler.fit_transform(df), columns=df.columns)
+        #load RUL_name_subset.csv only for test, for train rul = 0
+        if type_data == "train":
+            rul = 0
+        else:
+            path_rul_test = os.path.join(
+                self.path_cmapss_directory, f"RUL_{name_subset}.csv"
+            )
+            df_rul = pd.read_csv(path_rul_test)
+            rul = df_rul.iloc[engine - 1, 0]
 
-        return df
-
-    def load_visualize_ts_test(self, name_subset):
-        """
-        load test file RUL_name_sub_set.csv
-        """
-        # load RUL_name_sub_set.csv file
-        path_csv_test = os.path.join(
-            self.path_cmapss_directory, f"RUL_{name_subset}.csv"
-        )
-        df_test = pd.read_csv(path_csv_test)
-
-        return df_test
+        return df,rul
 
     def plot_visualize_feature_histogram(
         self, name_subset, type_data, engine, normalize=False
@@ -101,7 +109,7 @@ class Analysis(Preprocessing):
         plot the histogram of each feature
         """
         # load df_engine
-        df_engine = self.load_visualize_df(
+        df_engine,rul = self.load_visualize_df(
             name_subset=name_subset,
             type_data=type_data,
             engine=engine,
@@ -121,13 +129,8 @@ class Analysis(Preprocessing):
                 go.Histogram(x=df_engine[col], name=col, showlegend=False), row=r, col=c
             )
 
-        # RUL
-        RUL = 0
-        if type_data == "test":
-            df_test = self.load_visualize_ts_test(name_subset=name_subset)
-            RUL = df_test.iloc[engine - 1, 0]
-
-        title = f"Subset {name_subset}, engine {engine}, feature all, normalize {normalize}, n_cycle {len(df_engine)}, RUL {RUL}"
+        #title for the plot
+        title = f"Subset {name_subset}, engine {engine}, feature all, normalize {normalize}, n_cycle {len(df_engine)}, RUL {rul}"
 
         # add layout
         fig.update_layout(
@@ -149,7 +152,7 @@ class Analysis(Preprocessing):
         plot ts given name_subset, type_data, engine, feature, normalize
         """
         # load df_engine
-        df_engine = self.load_visualize_df(
+        df_engine,rul = self.load_visualize_df(
             name_subset=name_subset,
             type_data=type_data,
             engine=engine,
@@ -177,13 +180,7 @@ class Analysis(Preprocessing):
         feature = "all" if feature == None else feature
 
         # add layout
-        RUL = 0
-        if type_data == "test":
-            df_test = self.load_visualize_ts_test(name_subset=name_subset)
-            RUL = df_test.iloc[engine - 1, 0]
-
-        # add layout
-        title = f"Subset {name_subset}, engine {engine}, feature {feature}, normalize {normalize}, n_cycle {len(cycle)}, RUL {RUL}"
+        title = f"Subset {name_subset}, engine {engine}, feature {feature}, normalize {normalize}, n_cycle {len(cycle)}, RUL {rul}"
 
         fig.update_layout(
             title=title,
@@ -211,7 +208,7 @@ class Analysis(Preprocessing):
         plot all the unit and all feature in one subplots
         """
         # load df_engine
-        df = self.load_visualize_df(
+        df, rul = self.load_visualize_df(
             name_subset=name_subset,
             type_data=type_data,
             engine=None,
@@ -248,9 +245,9 @@ class Analysis(Preprocessing):
                     go.Scatter(
                         x=cycle,
                         y=df_f_e.values,
-                        mode="lines",
-                        name=f"Engine {e}" if show_legend else None,
-                        legendgroup=f"engine_{e}",
+                        mode="markers",
+                        name=f"Engine {int(e)}" if show_legend else None,
+                        legendgroup=f"engine_{int(e)}",
                         showlegend=show_legend,
                     ),
                     row=r,
@@ -259,7 +256,15 @@ class Analysis(Preprocessing):
 
         # tile and fig size
         title = f"Subset {name_subset}, feature all, normalize {normalize}"
-        fig.update_layout(height=1200, width=1800, title_text=title)
+        fig.update_layout(
+            height=1200,
+            width=1600,
+            title_text=title,
+            xaxis_title="Cycle",
+            yaxis_title="Value",
+            legend_title="Engine",
+            template="plotly_white",
+        )
         fig.show()
 
 
@@ -276,7 +281,13 @@ if __name__ == "__main__":
     # plot_histogram = analyxix.plot_visualize_feature_histogram(
     #     name_subset="FD001", type_data="train", engine=1, normalize=True
     # )
+    
+    name_subset = "FD001"
+    type_data = "train"
+    plot_visualize_all_unit_all_feature = analyxix.plot_visualize_all_unit_all_feature(
+        name_subset=name_subset, type_data=type_data, normalize=False
+    )
 
     plot_visualize_all_unit_all_feature = analyxix.plot_visualize_all_unit_all_feature(
-        name_subset="FD001", type_data="train", normalize=False
+        name_subset=name_subset, type_data=type_data, normalize=True
     )
