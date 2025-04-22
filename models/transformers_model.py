@@ -1,9 +1,10 @@
 import torch
 import torch.nn as nn
 import numpy as np
-import torchinfo
+from torchinfo import summary
 
 
+# Encoder Transformer
 class MultiHeadAttention(nn.Module):
     def __init__(self, d_model, num_heads):
         super().__init__()
@@ -163,3 +164,5 @@ if __name__ == "__main__":
 
     out = encoder(X)
     print("out shape:", out.shape)
+
+    summary(encoder)

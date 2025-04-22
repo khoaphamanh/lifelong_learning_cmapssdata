@@ -5,6 +5,8 @@ from tabulate import tabulate
 import numpy as np
 import plotly.graph_objects as go
 from sklearn.preprocessing import StandardScaler, MinMaxScaler
+from torch.utils.data import TensorDataset
+import torch
 
 
 # Preprocessing class
@@ -234,9 +236,9 @@ class Preprocessing:
 
                     # normalize y
                     ruls = self.min_max_scaler_y(ruls=ruls)
-                    if idx_d == 1:
-                        print(np.min(ruls))
-                        print(np.max(ruls))
+                    # if idx_d == 1:
+                    #     print(np.min(ruls))
+                    #     print(np.max(ruls))
 
                     # append to dict for train data
                     if idx_d == 0:
@@ -260,6 +262,28 @@ class Preprocessing:
                     y_test[name_subset] = np.concatenate(y_test[name_subset])
 
         return X_train, X_test, y_train, y_test, n_windows_pro_train_engines
+
+    def load_data_tensor(
+        self, name_subset, window_size=30, hop_size=1, normalize=False
+    ):
+        """
+        load raw data from function windowing and load_raw_df_data
+        """
+        # load X_train, X_test, y_train, y_test
+        X_train, X_test, y_train, y_test, n_windows_pro_train_engines = self.windowing(
+            window_size=window_size, hop_size=hop_size, normalize=normalize
+        )
+        # indexing for subset
+        X_train = torch.tensor(X_train[name_subset])
+        X_test = torch.tensor(X_test[name_subset])
+        y_train = torch.tensor(y_train[name_subset])
+        y_test = torch.tensor(y_test[name_subset])
+
+        # load to TensorDataset
+        train_dataset = TensorDataset(X_train, y_train)
+        test_dataset = TensorDataset(X_test, y_test)
+
+        return train_dataset, test_dataset
 
     def get_n_check_points_pro_engine(self, n_checkpoint, ratios_dict):
         """
@@ -320,14 +344,14 @@ if __name__ == "__main__":
     for i, j in X_train.items():
         print(i, j.shape)
 
-    for i, j in y_test.items():
+    for i, j in y_train.items():
         print(i, j.shape)
 
         unique_rul, count_rul = np.unique(j, return_counts=True)
-        print("unique_rul:", unique_rul)
-        print("max unique_rul:", np.max(unique_rul))
-        print("min unique_rul:", np.min(unique_rul))
-        print("count_rul", count_rul)
+        # print("unique_rul:", unique_rul)
+        # print("max unique_rul:", np.max(unique_rul))
+        # print("min unique_rul:", np.min(unique_rul))
+        # print("count_rul", count_rul)
 
     # for i, j in n_windows_pro_train_engines.items():
     #     print(i, sum(j))
@@ -349,6 +373,7 @@ if __name__ == "__main__":
     #     print(k)
     #     print(v)
     #     print(sum(v))
+    train_dataset, test_dataset = preprocessing.load_data_tensor(name_subset="FD001")
 
     end = default_timer()
     print(end - start)
