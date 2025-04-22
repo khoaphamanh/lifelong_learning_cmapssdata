@@ -303,12 +303,12 @@ class Preprocessing:
         y_test = torch.tensor(y_test[name_subset])
 
         # load to TensorDataset
-        train_dataset = TensorDataset(X_train, y_train)
-        test_dataset = TensorDataset(X_test, y_test)
+        dataset_train = TensorDataset(X_train, y_train)
+        dataset_test = TensorDataset(X_test, y_test)
 
         return (
-            train_dataset,
-            test_dataset,
+            dataset_train,
+            dataset_test,
             n_windows_pro_train_engines,
             scaler_train,
             scaler_test,
