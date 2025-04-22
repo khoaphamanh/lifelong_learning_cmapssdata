@@ -83,14 +83,14 @@ class Analysis(Preprocessing):
 
         # check if train or test
         df = df_train if type_data == "train" else df_test
-        
+
         # # check if plot single or multiple engine
         if engine not in [None, "all"]:
             indices_engine = np.where(df.iloc[:, 0] == engine)[0]
             df = df.iloc[indices_engine, 2:]
             df = df.iloc[:, [feature - 2]] if feature not in [None, "all"] else df
 
-        #load RUL_name_subset.csv only for test, for train rul = 0
+        # load RUL_name_subset.csv only for test, for train rul = 0
         if type_data == "train":
             rul = 0
         else:
@@ -100,7 +100,7 @@ class Analysis(Preprocessing):
             df_rul = pd.read_csv(path_rul_test)
             rul = df_rul.iloc[engine - 1, 0]
 
-        return df,rul
+        return df, rul
 
     def plot_visualize_feature_histogram(
         self, name_subset, type_data, engine, normalize=False
@@ -109,7 +109,7 @@ class Analysis(Preprocessing):
         plot the histogram of each feature
         """
         # load df_engine
-        df_engine,rul = self.load_visualize_df(
+        df_engine, rul = self.load_visualize_df(
             name_subset=name_subset,
             type_data=type_data,
             engine=engine,
@@ -129,7 +129,7 @@ class Analysis(Preprocessing):
                 go.Histogram(x=df_engine[col], name=col, showlegend=False), row=r, col=c
             )
 
-        #title for the plot
+        # title for the plot
         title = f"Subset {name_subset}, engine {engine}, feature all, normalize {normalize}, n_cycle {len(df_engine)}, RUL {rul}"
 
         # add layout
@@ -152,7 +152,7 @@ class Analysis(Preprocessing):
         plot ts given name_subset, type_data, engine, feature, normalize
         """
         # load df_engine
-        df_engine,rul = self.load_visualize_df(
+        df_engine, rul = self.load_visualize_df(
             name_subset=name_subset,
             type_data=type_data,
             engine=engine,
@@ -248,6 +248,8 @@ class Analysis(Preprocessing):
                         mode="markers",
                         name=f"Engine {int(e)}" if show_legend else None,
                         legendgroup=f"engine_{int(e)}",
+                        text=[f"Engine {int(e)}"] * len(df_f_e),
+                        hovertemplate="Engine %{text}<br>Cycle: %{x}<br>Value: %{y}<extra></extra>",
                         showlegend=show_legend,
                     ),
                     row=r,
@@ -281,13 +283,13 @@ if __name__ == "__main__":
     # plot_histogram = analyxix.plot_visualize_feature_histogram(
     #     name_subset="FD001", type_data="train", engine=1, normalize=True
     # )
-    
+
     name_subset = "FD001"
     type_data = "train"
     plot_visualize_all_unit_all_feature = analyxix.plot_visualize_all_unit_all_feature(
         name_subset=name_subset, type_data=type_data, normalize=False
     )
 
-    plot_visualize_all_unit_all_feature = analyxix.plot_visualize_all_unit_all_feature(
-        name_subset=name_subset, type_data=type_data, normalize=True
-    )
+    # plot_visualize_all_unit_all_feature = analyxix.plot_visualize_all_unit_all_feature(
+    #     name_subset=name_subset, type_data=type_data, normalize=True
+    # )
