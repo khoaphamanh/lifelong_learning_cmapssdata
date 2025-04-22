@@ -112,7 +112,7 @@ class Preprocessing:
         # normalize the ruls
         ruls = scaler.transform(ruls.reshape(-1, 1)).ravel()
 
-        return ruls
+        return ruls, scaler
 
     def load_raw_df_data(self, normalize=False):
         """
@@ -170,6 +170,8 @@ class Preprocessing:
         X_test = {}
         y_test = {}
         n_windows_pro_train_engines = {}
+        scaler_train = {}
+        scaler_test = {}
 
         # load raw data df
         train_data, test_data, test_rul = self.load_raw_df_data(normalize=normalize)
@@ -187,11 +189,13 @@ class Preprocessing:
                 if idx_d == 0:
                     X_train[name_subset] = []
                     y_train[name_subset] = []
+                    scaler_train[name_subset] = []
                     n_windows_pro_train_engines[name_subset] = []
 
                 else:
                     X_test[name_subset] = []
                     y_test[name_subset] = []
+                    scaler_test[name_subset] = []
 
                 # loop for each engine
                 for eng in engines:
@@ -235,7 +239,7 @@ class Preprocessing:
                     )
 
                     # normalize y
-                    ruls = self.min_max_scaler_y(ruls=ruls)
+                    ruls, scaler = self.min_max_scaler_y(ruls=ruls)
                     # if idx_d == 1:
                     #     print(np.min(ruls))
                     #     print(np.max(ruls))
@@ -245,11 +249,13 @@ class Preprocessing:
                         X_train[name_subset].append(windows)
                         y_train[name_subset].append(ruls)
                         n_windows_pro_train_engines[name_subset].append(n_windows)
+                        scaler_train[name_subset].append(scaler_train)
 
                     # append to dict for test data
                     else:
                         X_test[name_subset].append(windows)
                         y_test[name_subset].append(ruls)
+                        scaler_test[name_subset].append(scaler_test)
 
                 # concatnate for all engines in a same subset in train data
                 if idx_d == 0:
@@ -261,7 +267,15 @@ class Preprocessing:
                     X_test[name_subset] = np.vstack(X_test[name_subset])
                     y_test[name_subset] = np.concatenate(y_test[name_subset])
 
-        return X_train, X_test, y_train, y_test, n_windows_pro_train_engines
+        return (
+            X_train,
+            X_test,
+            y_train,
+            y_test,
+            n_windows_pro_train_engines,
+            scaler_train,
+            scaler_test,
+        )
 
     def load_data_tensor(
         self, name_subset, window_size=30, hop_size=1, normalize=False
@@ -270,9 +284,18 @@ class Preprocessing:
         load raw data from function windowing and load_raw_df_data
         """
         # load X_train, X_test, y_train, y_test
-        X_train, X_test, y_train, y_test, n_windows_pro_train_engines = self.windowing(
+        (
+            X_train,
+            X_test,
+            y_train,
+            y_test,
+            n_windows_pro_train_engines,
+            scaler_train,
+            scaler_test,
+        ) = self.windowing(
             window_size=window_size, hop_size=hop_size, normalize=normalize
         )
+
         # indexing for subset
         X_train = torch.tensor(X_train[name_subset])
         X_test = torch.tensor(X_test[name_subset])
@@ -283,7 +306,13 @@ class Preprocessing:
         train_dataset = TensorDataset(X_train, y_train)
         test_dataset = TensorDataset(X_test, y_test)
 
-        return train_dataset, test_dataset
+        return (
+            train_dataset,
+            test_dataset,
+            n_windows_pro_train_engines,
+            scaler_train,
+            scaler_test,
+        )
 
     def get_n_check_points_pro_engine(self, n_checkpoint, ratios_dict):
         """
@@ -337,9 +366,15 @@ if __name__ == "__main__":
         print(i, j.shape)
         # print(j.head())
 
-    X_train, X_test, y_train, y_test, n_windows_pro_train_engines = (
-        preprocessing.windowing(normalize=True)
-    )
+    (
+        X_train,
+        X_test,
+        y_train,
+        y_test,
+        n_windows_pro_train_engines,
+        scaler_train,
+        scaler_test,
+    ) = preprocessing.windowing(normalize=True)
 
     for i, j in X_train.items():
         print(i, j.shape)
