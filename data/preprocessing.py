@@ -4,7 +4,7 @@ import re
 from tabulate import tabulate
 import numpy as np
 import plotly.graph_objects as go
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import StandardScaler, MinMaxScaler
 
 
 # Preprocessing class
@@ -96,6 +96,22 @@ class Preprocessing:
 
         return column_constant_dict
 
+    def min_max_scaler_y(self, ruls: np.ndarray):
+        """
+        normalize the ruls with min max scaler.
+        """
+        # min max scaler
+        scaler = MinMaxScaler()
+
+        # range ruls
+        range_ruls = np.array([np.max(ruls), 0]).reshape(-1, 1)
+        scaler.fit(range_ruls)
+
+        # normalize the ruls
+        ruls = scaler.transform(ruls.reshape(-1, 1)).ravel()
+
+        return ruls
+
     def load_raw_df_data(self, normalize=False):
         """
         load raw data and save in a dict (and normalize)
@@ -127,7 +143,7 @@ class Preprocessing:
             df_raw_train = df_raw_train.drop(columns=columns_elim)
             df_raw_test = df_raw_test.drop(columns=columns_elim)
 
-            # normalize
+            # normalize X
             if normalize:
                 scaler = StandardScaler()
                 df_raw_train.iloc[:, 2:] = scaler.fit_transform(
@@ -178,11 +194,7 @@ class Preprocessing:
                 # loop for each engine
                 for eng in engines:
                     indices_engine = np.where(df_data.iloc[:, 0] == eng)[0]
-                    # print("indices_engine:", indices_engine)
                     df_engine = df_data.iloc[indices_engine, 2:]
-                    # print(eng)
-                    # print(name_subset)
-                    # print("df_engine shape:", df_engine.shape)
 
                     # number of windows
                     n_rows = len(df_engine)
@@ -215,26 +227,34 @@ class Preprocessing:
 
                     # ruls for test data
                     ruls = (
-                        ruls + test_rul[name_subset].iloc[eng - 1, 0]
+                        ruls + test_rul[name_subset].iloc[int(eng) - 1, 0]
                         if idx_d == 1
                         else ruls
                     )
 
-                    # append to dict
+                    # normalize y
+                    ruls = self.min_max_scaler_y(ruls=ruls)
+                    if idx_d == 1:
+                        print(np.min(ruls))
+                        print(np.max(ruls))
+
+                    # append to dict for train data
                     if idx_d == 0:
                         X_train[name_subset].append(windows)
                         y_train[name_subset].append(ruls)
                         n_windows_pro_train_engines[name_subset].append(n_windows)
 
+                    # append to dict for test data
                     else:
                         X_test[name_subset].append(windows)
                         y_test[name_subset].append(ruls)
 
-                # concatnate for all engines in a same subset
+                # concatnate for all engines in a same subset in train data
                 if idx_d == 0:
                     X_train[name_subset] = np.vstack(X_train[name_subset])
                     y_train[name_subset] = np.concatenate(y_train[name_subset])
 
+                # concatnate for all engines in a same subset in train data
                 else:
                     X_test[name_subset] = np.vstack(X_test[name_subset])
                     y_test[name_subset] = np.concatenate(y_test[name_subset])
@@ -291,14 +311,23 @@ if __name__ == "__main__":
     load_raw_data = preprocessing.load_raw_df_data(normalize=True)
     for i, j in load_raw_data[1].items():
         print(i, j.shape)
-        print(j.head())
+        # print(j.head())
 
-    # X_train, X_test, y_train, y_test, n_windows_pro_train_engines = (
-    #     preprocessing.windowing(normalize=True)
-    # )
+    X_train, X_test, y_train, y_test, n_windows_pro_train_engines = (
+        preprocessing.windowing(normalize=True)
+    )
 
-    # for i, j in X_train.items():
-    #     print(i, j.shape)
+    for i, j in X_train.items():
+        print(i, j.shape)
+
+    for i, j in y_test.items():
+        print(i, j.shape)
+
+        unique_rul, count_rul = np.unique(j, return_counts=True)
+        print("unique_rul:", unique_rul)
+        print("max unique_rul:", np.max(unique_rul))
+        print("min unique_rul:", np.min(unique_rul))
+        print("count_rul", count_rul)
 
     # for i, j in n_windows_pro_train_engines.items():
     #     print(i, sum(j))
