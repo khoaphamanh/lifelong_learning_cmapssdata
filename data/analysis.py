@@ -113,7 +113,7 @@ class Analysis(Preprocessing):
         name = "_".join(parts)
 
         # Add .html at the end
-        name_file = f"{name}.png"
+        name_file = f"{name}.jpg"
 
         # path of the name file
         path_name_file = os.path.join(self.path_data_directory, name_file)
@@ -266,10 +266,13 @@ class Analysis(Preprocessing):
         # feature loop
         for i, f in enumerate(features):
             r = i // cols + 1
+            print("r:", r)
             c = i % cols + 1
+            print("c:", c)
 
             # engine loop
             for e in engines:
+                print("e", e)
                 # find the indices of the engine
                 indices_engine = np.where(df.iloc[:, 0] == e)[0]
                 df_f_e = df.loc[indices_engine, f]
@@ -287,8 +290,9 @@ class Analysis(Preprocessing):
                         name=f"Engine {int(e)}" if show_legend else None,
                         legendgroup=f"engine_{int(e)}",
                         text=[f"Engine {int(e)}"] * len(df_f_e),
-                        hovertemplate="Engine %{text}<br>Cycle: %{x}<br>Value: %{y}<extra></extra>",
+                        # hovertemplate="Engine %{text}<br>Cycle: %{x}<br>Value: %{y}<extra></extra>",
                         showlegend=show_legend,
+                        marker=dict(size=2),
                     ),
                     row=r,
                     col=c,
@@ -321,10 +325,11 @@ class Analysis(Preprocessing):
 
 
 if __name__ == "__main__":
+    print("start this code")
 
     analyxix = Analysis()
 
-    text_to_csv = analyxix.text_to_csv()
+    # text_to_csv = analyxix.text_to_csv()
 
     # plot_ts = analyxix.plot_visulize_one_unit(
     #     name_subset="FD004", type_data="test", engine=248, feature=None, normalize=True
@@ -334,7 +339,9 @@ if __name__ == "__main__":
     #     name_subset="FD001", type_data="train", engine=1, normalize=True
     # )
 
-    name_subset = "FD001"
+    print("start this code anaaa")
+
+    name_subset = "FD002"
     type_data = "train"
     plot_visualize_all_unit_all_feature = analyxix.plot_visualize_all_unit_all_feature(
         name_subset=name_subset, type_data=type_data, normalize=False, save=True
@@ -343,3 +350,5 @@ if __name__ == "__main__":
     plot_visualize_all_unit_all_feature = analyxix.plot_visualize_all_unit_all_feature(
         name_subset=name_subset, type_data=type_data, normalize=True, save=True
     )
+
+    print("hello")
