@@ -37,7 +37,7 @@ class Preprocessing:
         )
         self.path_csv_files = [
             os.path.join(
-                self.path_cmapss_directory, f"{i.split("/")[-1].split(".")[0]}.csv"
+                self.path_cmapss_directory, f"{i.split('/')[-1].split('.')[0]}.csv"
             )
             for i in self.path_text_files
         ]
@@ -47,6 +47,7 @@ class Preprocessing:
             self.path_data_directory, "preprocessed"
         )
 
+        # data information
         self.name_subsets = sorted(
             list(
                 {
@@ -57,6 +58,7 @@ class Preprocessing:
             )
         )
         self.type_data = ["train", "test"]
+        self.operational_setting_columns = ["2", "3", "4"]
 
         # save file to csv
         if any([not os.path.exists(i) for i in self.path_csv_files]):
@@ -90,10 +92,12 @@ class Preprocessing:
         """
         # column constant dict
         column_constant_dict = {
-            "FD001": ["4", "5", "9", "10", "14", "20", "22", "23"],
-            "FD002": ["4", "17", "23"],
-            "FD003": ["4", "5", "9", "10", "14", "20", "22", "23"],
-            "FD004": ["4", "17", "23"],
+            "FD001": ["5", "9", "10", "14", "20", "22", "23"]
+            + self.operational_setting_columns,
+            "FD002": ["17", "23"] + self.operational_setting_columns,
+            "FD003": ["5", "9", "10", "14", "20", "22", "23"]
+            + self.operational_setting_columns,
+            "FD004": ["17", "23"] + self.operational_setting_columns,
         }
 
         return column_constant_dict
@@ -187,6 +191,7 @@ class Preprocessing:
 
                 # add keys as name subset to windows dict
                 if idx_d == 0:
+                    engines = df_data.iloc[:, 0].unique()
                     X_train[name_subset] = []
                     y_train[name_subset] = []
                     scaler_train[name_subset] = []
@@ -197,10 +202,12 @@ class Preprocessing:
                     y_test[name_subset] = []
                     scaler_test[name_subset] = []
 
-                # loop for each engine
+                # loop for each engine (fix cho nay voi index 0 la )
                 for eng in engines:
                     indices_engine = np.where(df_data.iloc[:, 0] == eng)[0]
-                    df_engine = df_data.iloc[indices_engine, 2:]
+                    df_engine = df_data.iloc[
+                        indices_engine, [0] + list(range(2, df_data.shape[1]))
+                    ]
 
                     # number of windows
                     n_rows = len(df_engine)
@@ -237,9 +244,10 @@ class Preprocessing:
                         if idx_d == 1
                         else ruls
                     )
-
+                    ruls = np.minimum(ruls, 125)
                     # normalize y
-                    ruls, scaler = self.min_max_scaler_y(ruls=ruls)
+                    # ruls, scaler = self.min_max_scaler_y(ruls=ruls)
+                    scaler = None
                     # if idx_d == 1:
                     #     print(np.min(ruls))
                     #     print(np.max(ruls))
@@ -249,13 +257,13 @@ class Preprocessing:
                         X_train[name_subset].append(windows)
                         y_train[name_subset].append(ruls)
                         n_windows_pro_train_engines[name_subset].append(n_windows)
-                        scaler_train[name_subset].append(scaler_train)
+                        scaler_train[name_subset].append(scaler)
 
                     # append to dict for test data
                     else:
                         X_test[name_subset].append(windows)
                         y_test[name_subset].append(ruls)
-                        scaler_test[name_subset].append(scaler_test)
+                        scaler_test[name_subset].append(scaler)
 
                 # concatnate for all engines in a same subset in train data
                 if idx_d == 0:
@@ -297,10 +305,10 @@ class Preprocessing:
         )
 
         # indexing for subset
-        X_train = torch.tensor(X_train[name_subset])
-        X_test = torch.tensor(X_test[name_subset])
-        y_train = torch.tensor(y_train[name_subset])
-        y_test = torch.tensor(y_test[name_subset])
+        X_train = torch.tensor(X_train[name_subset], dtype=torch.float32)
+        X_test = torch.tensor(X_test[name_subset], dtype=torch.float32)
+        y_train = torch.tensor(y_train[name_subset], dtype=torch.float32)
+        y_test = torch.tensor(y_test[name_subset], dtype=torch.float32)
 
         # load to TensorDataset
         dataset_train = TensorDataset(X_train, y_train)
@@ -378,6 +386,7 @@ if __name__ == "__main__":
 
     for i, j in X_train.items():
         print(i, j.shape)
+        print(j)
 
     for i, j in y_train.items():
         print(i, j.shape)
@@ -408,7 +417,9 @@ if __name__ == "__main__":
     #     print(k)
     #     print(v)
     #     print(sum(v))
-    train_dataset, test_dataset = preprocessing.load_data_tensor(name_subset="FD001")
+    train_dataset, test_dataset, _, _, _ = preprocessing.load_data_tensor(
+        name_subset="FD001"
+    )
 
     end = default_timer()
     print(end - start)
