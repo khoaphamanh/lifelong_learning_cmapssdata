@@ -353,8 +353,6 @@ if __name__ == "__main__":
     type_data = analyxix.type_data
     normalize = [True, False]
 
-<<<<<<< HEAD
-=======
     for s in name_subset:
         for t in type_data:
             for n in normalize:
@@ -365,7 +363,6 @@ if __name__ == "__main__":
                         normalize=n,
                     )
                 )
->>>>>>> cce75483112a7334f77c276628dbb8600561f157
     # plot_visualize_all_unit_all_feature = analyxix.plot_visualize_all_unit_all_feature(
     #     name_subset=name_subset, type_data=type_data, normalize=True, save=True
     # )
