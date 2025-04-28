@@ -102,8 +102,27 @@ class Analysis(Preprocessing):
 
         return df, rul
 
+    def create_name_plot(self, **kwargs):
+        """
+        create name of the the plot with format html
+        """
+        # Create parts like "key_value" for each item in kwargs
+        parts = [f"{key}_{value}" for key, value in kwargs.items()]
+
+        # Join all parts with an underscore
+        name = "_".join(parts)
+
+        # Add .html at the end
+        name_file = f"{name}.png"
+
+        # path of the name file
+        path_name_file = os.path.join(self.path_data_directory, name_file)
+
+        print(f"your plot is saved under {path_name_file}")
+        return path_name_file
+
     def plot_visualize_feature_histogram(
-        self, name_subset, type_data, engine, normalize=False
+        self, name_subset, type_data, engine, normalize=False, save=False
     ):
         """
         plot the histogram of each feature
@@ -140,13 +159,22 @@ class Analysis(Preprocessing):
             template="plotly_white",
         )
 
-        # show the fig
-        fig.show()
+        # show the fig or save
+        if save:
+            path_name_file = self.create_name_plot(
+                name_subset=name_subset,
+                type_data=type_data,
+                engine=engine,
+                normalize=normalize,
+            )
+            fig.write_image(path_name_file)
+        else:
+            fig.show()
 
         return fig
 
     def plot_visulize_one_unit(
-        self, name_subset, type_data, engine, feature=None, normalize=False
+        self, name_subset, type_data, engine, feature=None, normalize=False, save=False
     ):
         """
         plot ts given name_subset, type_data, engine, feature, normalize
@@ -196,13 +224,23 @@ class Analysis(Preprocessing):
         column_constant = df_engine.columns[df_engine.nunique() == 1]
         print("Constant columns:", list(column_constant))
 
-        # show the image
-        fig.show()
+        # show the image or save
+        if save:
+            path_name_file = self.create_name_plot(
+                name_subset=name_subset,
+                type_data=type_data,
+                engine=engine,
+                normalize=normalize,
+                feature=feature,
+            )
+            fig.write_image(path_name_file)
+        else:
+            fig.show()
 
         return fig
 
     def plot_visualize_all_unit_all_feature(
-        self, name_subset, type_data, normalize=False
+        self, name_subset, type_data, normalize=False, save=False
     ):
         """
         plot all the unit and all feature in one subplots
@@ -267,14 +305,26 @@ class Analysis(Preprocessing):
             legend_title="Engine",
             template="plotly_white",
         )
-        fig.show()
+
+        # show the image or save
+        if save:
+            path_name_file = self.create_name_plot(
+                name_subset=name_subset,
+                type_data=type_data,
+                normalize=normalize,
+            )
+            fig.write_image(path_name_file)
+        else:
+            fig.show()
+
+        return fig
 
 
 if __name__ == "__main__":
 
     analyxix = Analysis()
 
-    # text_to_csv = analyxix.text_to_csv()
+    text_to_csv = analyxix.text_to_csv()
 
     # plot_ts = analyxix.plot_visulize_one_unit(
     #     name_subset="FD004", type_data="test", engine=248, feature=None, normalize=True
@@ -287,9 +337,9 @@ if __name__ == "__main__":
     name_subset = "FD001"
     type_data = "train"
     plot_visualize_all_unit_all_feature = analyxix.plot_visualize_all_unit_all_feature(
-        name_subset=name_subset, type_data=type_data, normalize=False
+        name_subset=name_subset, type_data=type_data, normalize=False, save=True
     )
 
-    # plot_visualize_all_unit_all_feature = analyxix.plot_visualize_all_unit_all_feature(
-    #     name_subset=name_subset, type_data=type_data, normalize=True
-    # )
+    plot_visualize_all_unit_all_feature = analyxix.plot_visualize_all_unit_all_feature(
+        name_subset=name_subset, type_data=type_data, normalize=True, save=True
+    )
