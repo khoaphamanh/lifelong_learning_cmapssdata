@@ -347,8 +347,8 @@ if __name__ == "__main__":
         name_subset=name_subset, type_data=type_data, normalize=False, save=True
     )
 
-    plot_visualize_all_unit_all_feature = analyxix.plot_visualize_all_unit_all_feature(
-        name_subset=name_subset, type_data=type_data, normalize=True, save=True
-    )
+    # plot_visualize_all_unit_all_feature = analyxix.plot_visualize_all_unit_all_feature(
+    #     name_subset=name_subset, type_data=type_data, normalize=True, save=True
+    # )
 
     print("hello")
