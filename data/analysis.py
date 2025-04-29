@@ -105,25 +105,6 @@ class Analysis(Preprocessing):
 
         return df, rul
 
-    def create_name(self, mother_directory, childrend_directory, end, **kwargs):
-        """
-        create name of the the plot with format html
-        """
-        # Create parts like "key_value" for each item in kwargs
-        parts = [f"{key}_{value}" for key, value in kwargs.items()]
-
-        # Join all parts with an underscore
-        name = "_".join(parts)
-
-        # Add .html at the end
-        name_file = f"{name}.{end}"
-
-        # path of the name file
-        os.makedirs(os.path.join(mother_directory, childrend_directory), exist_ok=True)
-        path_name_file = os.path.join(mother_directory, childrend_directory, name_file)
-
-        return path_name_file
-
     def plot_visualize_feature_histogram(
         self, name_subset, type_data, engine, normalize=False, save=False
     ):

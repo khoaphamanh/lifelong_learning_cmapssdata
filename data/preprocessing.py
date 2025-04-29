@@ -42,11 +42,6 @@ class Preprocessing:
             for i in self.path_text_files
         ]
 
-        # preprocessed data
-        self.path_preprocessed_data_directory = os.path.join(
-            self.path_data_directory, "preprocessed"
-        )
-
         # data information
         self.name_subsets = sorted(
             list(
@@ -59,6 +54,10 @@ class Preprocessing:
         )
         self.type_data = ["train", "test"]
         self.operational_setting_columns = ["2", "3", "4"]
+
+        # ends
+        self.end_png = "png"
+        self.end_pth = "pth"
 
         # save file to csv
         if any([not os.path.exists(i) for i in self.path_csv_files]):
@@ -92,12 +91,12 @@ class Preprocessing:
         """
         # column constant dict
         column_constant_dict = {
-            "FD001": ["5", "9", "10", "14", "20", "22", "23"]
-            + self.operational_setting_columns,
-            "FD002": ["17", "23"] + self.operational_setting_columns,
-            "FD003": ["5", "9", "10", "14", "20", "22", "23"]
-            + self.operational_setting_columns,
-            "FD004": ["17", "23"] + self.operational_setting_columns,
+            "FD001": self.operational_setting_columns
+            + ["5", "9", "10", "14", "20", "22", "23"],
+            "FD002": self.operational_setting_columns + ["17", "23"],
+            "FD003": self.operational_setting_columns
+            + ["5", "9", "10", "14", "20", "22", "23"],
+            "FD004": self.operational_setting_columns + ["17", "23"],
         }
 
         return column_constant_dict
@@ -118,7 +117,7 @@ class Preprocessing:
 
         return ruls, scaler
 
-    def load_raw_df_data(self, normalize=False):
+    def load_raw_df_data(self, normalize_x=False):
         """
         load raw data and save in a dict (and normalize)
         """
@@ -150,7 +149,7 @@ class Preprocessing:
             df_raw_test = df_raw_test.drop(columns=columns_elim)
 
             # normalize X
-            if normalize:
+            if normalize_x:
                 scaler = StandardScaler()
                 df_raw_train.iloc[:, 2:] = scaler.fit_transform(
                     df_raw_train.iloc[:, 2:]
@@ -164,7 +163,9 @@ class Preprocessing:
 
         return train_data, test_data, test_rul
 
-    def windowing(self, window_size=30, hop_size=1, normalize=False):
+    def windowing(
+        self, window_size=30, hop_size=1, normalize_x=False, normalize_y=False
+    ):
         """
         windowing each engine
         """
@@ -178,7 +179,7 @@ class Preprocessing:
         scaler_test = {}
 
         # load raw data df
-        train_data, test_data, test_rul = self.load_raw_df_data(normalize=normalize)
+        train_data, test_data, test_rul = self.load_raw_df_data(normalize_x=normalize_x)
 
         # windowing for each engine in train data
         data_list = [train_data, test_data]
@@ -245,12 +246,11 @@ class Preprocessing:
                         else ruls
                     )
                     ruls = np.minimum(ruls, 125)
-                    # normalize y
-                    # ruls, scaler = self.min_max_scaler_y(ruls=ruls)
                     scaler = None
-                    # if idx_d == 1:
-                    #     print(np.min(ruls))
-                    #     print(np.max(ruls))
+
+                    # normalize y
+                    if normalize_y:
+                        ruls, scaler = self.min_max_scaler_y(ruls=ruls)
 
                     # append to dict for train data
                     if idx_d == 0:
@@ -286,7 +286,12 @@ class Preprocessing:
         )
 
     def load_data_tensor(
-        self, name_subset, window_size=30, hop_size=1, normalize=False
+        self,
+        name_subset,
+        window_size=30,
+        hop_size=1,
+        normalize_x=False,
+        normalize_y=False,
     ):
         """
         load raw data from function windowing and load_raw_df_data
@@ -301,7 +306,10 @@ class Preprocessing:
             scaler_train,
             scaler_test,
         ) = self.windowing(
-            window_size=window_size, hop_size=hop_size, normalize=normalize
+            window_size=window_size,
+            hop_size=hop_size,
+            normalize_x=normalize_x,
+            normalize_y=normalize_y,
         )
 
         # indexing for subset
@@ -345,6 +353,25 @@ class Preprocessing:
 
         return n_checkpoints_pro_engines_dict
 
+    def create_name(self, mother_directory, childrend_directory, end, **kwargs):
+        """
+        create name of the the plot with format html
+        """
+        # Create parts like "key_value" for each item in kwargs
+        parts = [f"{key}_{value}" for key, value in kwargs.items()]
+
+        # Join all parts with an underscore
+        name = "_".join(parts)
+
+        # Add .html at the end
+        name_file = f"{name}.{end}"
+
+        # path of the name file
+        os.makedirs(os.path.join(mother_directory, childrend_directory), exist_ok=True)
+        path_name_file = os.path.join(mother_directory, childrend_directory, name_file)
+
+        return path_name_file
+
 
 if __name__ == "__main__":
 
@@ -369,10 +396,10 @@ if __name__ == "__main__":
 
     # print("scaler:", scaler)
 
-    load_raw_data = preprocessing.load_raw_df_data(normalize=True)
-    for i, j in load_raw_data[1].items():
-        print(i, j.shape)
-        # print(j.head())
+    load_raw_data = preprocessing.load_raw_df_data(normalize_x=True)
+    # for i, j in load_raw_data[1].items():
+    # print(i, j.shape)
+    # print(j.head())
 
     (
         X_train,
@@ -382,16 +409,16 @@ if __name__ == "__main__":
         n_windows_pro_train_engines,
         scaler_train,
         scaler_test,
-    ) = preprocessing.windowing(normalize=True)
+    ) = preprocessing.windowing(normalize_x=True, normalize_y=True)
 
     for i, j in X_train.items():
         print(i, j.shape)
-        print(j)
+        # print(j)
 
     for i, j in y_train.items():
         print(i, j.shape)
 
-        unique_rul, count_rul = np.unique(j, return_counts=True)
+        # unique_rul, count_rul = np.unique(j, return_counts=True)
         # print("unique_rul:", unique_rul)
         # print("max unique_rul:", np.max(unique_rul))
         # print("min unique_rul:", np.min(unique_rul))
