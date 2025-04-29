@@ -156,9 +156,20 @@ class EncoderLayer(nn.Module):
 
 class Encoder(nn.Module):
     def __init__(
-        self, d_model, num_heads, d_ff, p_drop, n_layers, d_output, seq_length
+        self,
+        seq_length,
+        d_model,
+        num_heads,
+        d_ff,
+        p_drop,
+        n_layers,
+        d_out_embedding,
+        d_regressor,
     ):
         super().__init__()
+        self.positional_encoding = PositionalEncoding(
+            d_model=d_model, max_seq_length=seq_length
+        )
         self.encoder_layers = nn.ModuleList(
             [
                 EncoderLayer(
@@ -168,14 +179,40 @@ class Encoder(nn.Module):
             ]
         )
         self.flatten = nn.Flatten()
-        self.fc = nn.Linear(in_features=d_model * seq_length, out_features=d_output)
+        self.embedding_output = nn.Linear(
+            in_features=d_model * seq_length, out_features=d_out_embedding
+        )
+        self.regressor = nn.Linear(
+            in_features=d_out_embedding, out_features=d_regressor
+        )
 
-    def forward(self, x: torch.Tensor):
+    def embedding(self, x: torch.Tensor):
+        """
+        embedding output
+        """
+        x = self.positional_encoding(x)
         for layer in self.encoder_layers:
             x = layer(x)
         x = self.flatten(x)
-        x = self.fc(x)
-        return x.reshape(len(x))
+        embedding = self.embedding_output(x)
+
+        return embedding
+
+    def forward(self, x: torch.Tensor):
+        """
+        regressor output
+        """
+        embedding = self.embedding(x)
+        rul = self.regressor(embedding)
+
+        return rul.reshape(len(x))
+
+    def return_embedding(self, x: torch.Tensor):
+        """
+        embedding output in no_grad mode
+        """
+        with torch.no_grad():
+            return self.embedding(x)
 
 
 if __name__ == "__main__":
@@ -187,26 +224,29 @@ if __name__ == "__main__":
     n_layers = 2
     d_ff = 8
     p_drop = 0.1
-    d_output = 1
+    d_out_embedding = 3
+    d_regressor = 1
     X = torch.randn(batch_size, seq_len, embedding)
     print("X shape:", X.shape)
 
     # mha = MultiHeadAttention(d_model=embedding, num_heads=num_heads)
     # out = mha(X)
-    # encoder = Encoder(
-    #     d_model=embedding,
-    #     num_heads=num_heads,
-    #     d_ff=d_ff,
-    #     p_drop=p_drop,
-    #     n_layers=n_layers,
-    #     d_output=d_output,
-    #     seq_length=seq_len,
-    # )
 
-    # out = encoder(X)
-    # print("out shape:", out.shape)
+    encoder = Encoder(
+        d_model=embedding,
+        num_heads=num_heads,
+        d_ff=d_ff,
+        p_drop=p_drop,
+        n_layers=n_layers,
+        d_regressor=d_regressor,
+        d_out_embedding=d_out_embedding,
+        seq_length=seq_len,
+    )
 
-    # summary(encoder)
+    out = encoder(X)
+    print("out shape:", out.shape)
+
+    summary(encoder)
 
     # pe = PositionalEncoding(d_model=embedding, max_seq_length=seq_len)
     # out = pe(X)
