@@ -5,6 +5,42 @@ from torchinfo import summary
 
 
 # Encoder Transformer
+class PositionalEncoding(nn.Module):
+    def __init__(self, d_model, max_seq_length):
+        super().__init__()
+        """
+        PE(pos,2i) = sin(pos/10000^(2i/d_model))    (for i even)
+        PE(pos,2i+1) = cos(pos/10000^(2i/d_model))  (for i odd)
+        """
+        # init matrix positional encoding shape [max_seq_length, d_model]
+        pe = torch.zeros(size=(max_seq_length, d_model))
+
+        # postion from 0 to max_seq_length
+        position = torch.arange(0, max_seq_length, dtype=torch.float32).unsqueeze(1)
+
+        # denominator
+        denominator = torch.exp(
+            torch.arange(0, d_model, 2) * -torch.log(torch.tensor(10000) / d_model)
+        )
+
+        pe[:, 0::2] = torch.sin(position * denominator)
+        pe[:, 1::2] = torch.cos(position * denominator)
+
+        # save pe as register buffer (should use for non-trainable parameters and updated after iterations, this buffer parameters will be saved in state dict)
+        self.register_buffer(
+            "pe", pe.unsqueeze(0)
+        )  # shape [1, max_seq_length, d_model]
+
+    def forward(self, x: torch.Tensor):
+        """
+        perform positional encoding x + pe
+        x shape [batch_size, seq_length, d_model]
+        pe [1,max_seq_length, d_model]
+        """
+        seq_lenght = x.shape[1]
+        return x + self.pe[:, :seq_len]
+
+
 class MultiHeadAttention(nn.Module):
     def __init__(self, d_model, num_heads):
         super().__init__()
@@ -58,7 +94,7 @@ class MultiHeadAttention(nn.Module):
         """
         batch_size, num_heads, seq_length, d_k = x.size()
         # shape [batch_size, seq_len, self.d_model]
-        return x.transpose(1, 2).reshape(batch_size, seq_len, self.d_model)
+        return x.transpose(1, 2).reshape(batch_size, seq_length, self.d_model)
 
     def forward(self, x: torch.Tensor):
 
@@ -119,7 +155,9 @@ class EncoderLayer(nn.Module):
 
 
 class Encoder(nn.Module):
-    def __init__(self, d_model, num_heads, d_ff, p_drop, n_layers, d_output):
+    def __init__(
+        self, d_model, num_heads, d_ff, p_drop, n_layers, d_output, seq_length
+    ):
         super().__init__()
         self.encoder_layers = nn.ModuleList(
             [
@@ -129,20 +167,22 @@ class Encoder(nn.Module):
                 for _ in range(n_layers)
             ]
         )
-        self.fc = nn.Linear(in_features=d_model, out_features=d_output)
+        self.flatten = nn.Flatten()
+        self.fc = nn.Linear(in_features=d_model * seq_length, out_features=d_output)
 
     def forward(self, x: torch.Tensor):
         for layer in self.encoder_layers:
             x = layer(x)
+        x = self.flatten(x)
         x = self.fc(x)
-        return x
+        return x.reshape(len(x))
 
 
 if __name__ == "__main__":
     torch.manual_seed(1998)
     batch_size = 5
     seq_len = 4
-    embedding = 32
+    embedding = 30
     num_heads = 2
     n_layers = 2
     d_ff = 8
@@ -153,16 +193,21 @@ if __name__ == "__main__":
 
     # mha = MultiHeadAttention(d_model=embedding, num_heads=num_heads)
     # out = mha(X)
-    encoder = Encoder(
-        d_model=embedding,
-        num_heads=num_heads,
-        d_ff=d_ff,
-        p_drop=p_drop,
-        n_layers=n_layers,
-        d_output=1,
-    )
+    # encoder = Encoder(
+    #     d_model=embedding,
+    #     num_heads=num_heads,
+    #     d_ff=d_ff,
+    #     p_drop=p_drop,
+    #     n_layers=n_layers,
+    #     d_output=d_output,
+    #     seq_length=seq_len,
+    # )
 
-    out = encoder(X)
-    print("out shape:", out.shape)
+    # out = encoder(X)
+    # print("out shape:", out.shape)
 
-    summary(encoder)
+    # summary(encoder)
+
+    # pe = PositionalEncoding(d_model=embedding, max_seq_length=seq_len)
+    # out = pe(X)
+    # print("out shape:", out.shape)
