@@ -13,6 +13,9 @@ class Analysis(Preprocessing):
     def __init__(self):
         super().__init__()
 
+        # directory for saved plots
+        self.directory_saved_plots = "saved_plots"
+
     def table_analysis(self):
         """
         create table for analysis
@@ -102,7 +105,7 @@ class Analysis(Preprocessing):
 
         return df, rul
 
-    def create_name_plot(self, **kwargs):
+    def create_name(self, mother_directory, childrend_directory, end, **kwargs):
         """
         create name of the the plot with format html
         """
@@ -113,15 +116,11 @@ class Analysis(Preprocessing):
         name = "_".join(parts)
 
         # Add .html at the end
-        name_file = f"{name}.png"
+        name_file = f"{name}.{end}"
 
         # path of the name file
-        os.makedirs(
-            os.path.join(self.path_data_directory, "saved_plots"), exist_ok=True
-        )
-        path_name_file = os.path.join(
-            self.path_data_directory, "saved_plots", name_file
-        )
+        os.makedirs(os.path.join(mother_directory, childrend_directory), exist_ok=True)
+        path_name_file = os.path.join(mother_directory, childrend_directory, name_file)
 
         return path_name_file
 
@@ -165,7 +164,10 @@ class Analysis(Preprocessing):
 
         # show the fig or save
         if save:
-            path_name_file = self.create_name_plot(
+            path_name_file = self.create_name(
+                mother_directory=self.path_data_directory,
+                childrend_directory=self.directory_saved_plots,
+                end=self.end_png,
                 name_subset=name_subset,
                 type_data=type_data,
                 engine=engine,
@@ -230,7 +232,10 @@ class Analysis(Preprocessing):
 
         # show the image or save
         if save:
-            path_name_file = self.create_name_plot(
+            path_name_file = self.create_name(
+                mother_directory=self.path_data_directory,
+                childrend_directory=self.directory_saved_plots,
+                end=self.end_png,
                 name_subset=name_subset,
                 type_data=type_data,
                 engine=engine,
@@ -250,7 +255,10 @@ class Analysis(Preprocessing):
         plot all the unit and all feature in one subplots
         """
         # get the path of the image
-        path_name_file = self.create_name_plot(
+        path_name_file = self.create_name(
+            mother_directory=self.path_data_directory,
+            childrend_directory=self.directory_saved_plots,
+            end=self.end_png,
             name_subset=name_subset,
             type_data=type_data,
             normalize=normalize,
