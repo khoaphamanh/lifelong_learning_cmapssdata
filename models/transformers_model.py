@@ -38,7 +38,7 @@ class PositionalEncoding(nn.Module):
         pe [1,max_seq_length, d_model]
         """
         seq_lenght = x.shape[1]
-        return x + self.pe[:, :seq_len]
+        return x + self.pe[:, :seq_lenght]
 
 
 class MultiHeadAttention(nn.Module):
@@ -219,7 +219,7 @@ if __name__ == "__main__":
     torch.manual_seed(1998)
     batch_size = 5
     seq_len = 4
-    embedding = 30
+    embedding = 14
     num_heads = 2
     n_layers = 2
     d_ff = 8
