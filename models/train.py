@@ -18,7 +18,13 @@ class LifeLongLearningCMAPSS(Preprocessing):
         super().__init__()
         self.name_subset = name_subset
 
-    def load_data(self, window_size=30, hop_size=1, normalize=False):
+        # path model directory
+        self.path_models_directory = os.path.dirname(os.path.abspath(__file__))
+        self.directory_pretrained_models = "pretrained_models"
+
+    def load_data(
+        self, window_size=30, hop_size=1, normalize_x=False, normalize_y=False
+    ):
         """
         load data in TensorDataset format
         """
@@ -32,13 +38,22 @@ class LifeLongLearningCMAPSS(Preprocessing):
             name_subset=self.name_subset,
             window_size=window_size,
             hop_size=hop_size,
-            normalize=normalize,
+            normalize_x=normalize_x,
+            normalize_y=normalize_y,
         )
 
         return dataset_train, dataset_test
 
     def load_model_regression(
-        self, d_model, num_heads, d_ff, p_drop, n_layers, d_output, seq_length
+        self,
+        d_model,
+        num_heads,
+        d_ff,
+        p_drop,
+        n_layers,
+        d_out_embedding,
+        d_regressor,
+        seq_length,
     ):
         """
         transformer model for regression
@@ -49,7 +64,8 @@ class LifeLongLearningCMAPSS(Preprocessing):
             d_ff=d_ff,
             p_drop=p_drop,
             n_layers=n_layers,
-            d_output=d_output,
+            d_out_embedding=d_out_embedding,
+            d_regressor=d_regressor,
             seq_length=seq_length,
         )
 
@@ -90,25 +106,136 @@ class LifeLongLearningCMAPSS(Preprocessing):
 
         return loss_y.item()
 
+    def dictionary_hyperparameters(self, **kwargs):
+        """
+        return the hyperparameters as dictionary
+        """
+        return kwargs
+
+    def save_model(self, path_model, state_dict):
+        """
+        save the model
+        """
+        torch.save(state_dict, path_model)
+
+    def visualize_embedding(
+        self,
+    ):
+        """
+        visualize the embeddings
+        """
+
+    def iteration_loop(
+        self,
+        model,
+        dataloader,
+        loss,
+        optimizer,
+        ep,
+        configurations,
+        training_mode=True,
+        print_out=False,
+    ):
+        """
+        iteration loop in each epoch in training mode or evaluation mode
+        """
+        if training_mode:
+            model.train()
+            mode = torch.enable_grad()
+            n_instances = configurations["n_instances_train"]
+        else:
+            model.eval()
+            mode = torch.no_grad()
+            n_instances = configurations["n_instances_test"]
+
+        with mode:
+            # loss total
+            loss_total = 0
+
+            # saved array
+            array_engines = np.empty(shape=(n_instances))
+            array_y_true = np.empty(shape=(n_instances))
+            array_y_pred = np.empty(shape=(n_instances))
+
+            for iter_mode, (X, y) in enumerate(dataloader):
+
+                # engines
+                engines = X[:, 0, 0]
+                X = X[:, :, 1:]
+
+                # forward pass
+                y_pred = model(X)
+
+                # calculate the loss
+                loss_this_batch = loss(y_pred, y)
+                loss_total = loss_total + loss_this_batch.item()
+
+                # train if in training mode:
+                if training_mode:
+                    # zero grad
+                    optimizer.zero_grad()
+
+                    # backward
+                    loss_this_batch.backward()
+
+                    # update weights
+                    optimizer.step()
+
+                # indexing to array
+                array_engines[
+                    iter_mode * batch_size : iter_mode * batch_size + len(X)
+                ] = engines.detach().numpy()
+                array_y_pred[
+                    iter_mode * batch_size : iter_mode * batch_size + len(X)
+                ] = y_pred.detach().numpy()
+                array_y_true[
+                    iter_mode * batch_size : iter_mode * batch_size + len(X)
+                ] = y.detach().numpy()
+
+            # calculate the mean loss normalize
+            loss_total = loss_total / len(dataloader)
+
+            # print out
+            if print_out:
+
+                # report the loss
+                if training_mode:
+                    kind = "Train"
+                    print(f"Epoch {ep}")
+                    print(f"{kind} Loss: {loss_total:.4f} | ", end="")
+                else:
+                    kind = "Test"
+                    print(f"{kind} Loss: {loss_total:.4f}")
+                    print()
+
+        return array_engines, array_y_pred, array_y_true
+
     def regression(
         self,
         window_size=30,
         hop_size=1,
-        normalize=True,
+        normalize_x=True,
+        normalize_y=False,
         batch_size=256,
         num_heads=2,
         d_ff=16,
         p_drop=0.1,
         n_layers=1,
+        d_regressor=1,
+        d_out_embedding=3,
         lr=0.001,
         epochs=20,
     ):
         """
         regression
         """
+
         # load dataset
         dataset_train, dataset_test = self.load_data(
-            window_size=window_size, hop_size=hop_size, normalize=normalize
+            window_size=window_size,
+            hop_size=hop_size,
+            normalize_x=normalize_x,
+            normalize_y=normalize_y,
         )
 
         # dataloader
@@ -120,7 +247,6 @@ class LifeLongLearningCMAPSS(Preprocessing):
         )
 
         # load model transformer
-        d_output_regression = 1
         d_model = dataloader_train.dataset.tensors[0].shape[-1] - 1
         print("d_model:", d_model)
         model = self.load_model_regression(
@@ -129,10 +255,52 @@ class LifeLongLearningCMAPSS(Preprocessing):
             d_ff=d_ff,
             p_drop=p_drop,
             n_layers=n_layers,
-            d_output=d_output_regression,
+            d_out_embedding=d_out_embedding,
+            d_regressor=d_regressor,
             seq_length=window_size,
         )
         summary(model)
+
+        # hyperparameters
+        hyperparameters = self.dictionary_hyperparameters(
+            window_size=window_size,
+            hop_size=hop_size,
+            normalize_x=normalize_x,
+            normalize_y=normalize_y,
+            batch_size=batch_size,
+            num_heads=num_heads,
+            d_ff=d_ff,
+            p_drop=p_drop,
+            n_layers=n_layers,
+            d_regressor=d_regressor,
+            d_out_embedding=d_out_embedding,
+            lr=lr,
+            epochs=epochs,
+        )
+
+        # data configuration
+        configurations_data = self.dictionary_hyperparameters(
+            n_instances_train=len(dataset_train),
+            n_instances_test=len(dataset_test),
+            n_iterations_train=len(dataloader_train),
+            n_iterations_test=len(dataloader_test),
+        )
+
+        # model configuration
+        name_model = self.create_name(
+            mother_directory=self.path_models_directory,
+            childrend_directory=self.directory_pretrained_models,
+            end=self.end_pth,
+            **hyperparameters,
+        )
+
+        all_params = sum(p.numel() for p in model.parameters())
+        trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+        configurations_model = self.dictionary_hyperparameters(
+            all_params=all_params,
+            trainable_params=trainable_params,
+            name_model=name_model,
+        )
 
         # loss
         loss = nn.L1Loss()
@@ -141,111 +309,32 @@ class LifeLongLearningCMAPSS(Preprocessing):
         # training loop:
         for ep in range(epochs):
 
-            # losses
-            loss_train = 0
-            loss_test = 0
-
-            # array
-            array_engines_train = np.empty(shape=(len(dataset_train)))
-            array_y_train_scaled = np.empty(shape=(len(dataset_train)))
-            array_y_train_pred_scaled = np.empty(shape=(len(dataset_train)))
-            # print("array_y_train_pred_scaled shape:", array_y_train_pred_scaled.shape)
-
-            array_engines_test = np.empty(shape=(len(dataset_test)))
-            array_y_test_scaled = np.empty(shape=(len(dataset_test)))
-            array_y_test_pred_scaled = np.empty(shape=(len(dataset_test)))
-
-            model.train()
-            for iter_train, (X_train, y_train) in enumerate(dataloader_train):
-                # print("X_train shape:", X_train)
-                engines_train = X_train[:, 0, 0]
-                # print("engines_train:", engines_train)
-                # print("engines_train shape:", engines_train.shape)
-                X_train = X_train[:, :, 1:]
-                # print("X_train shape:", X_train.shape)
-                # print(y_train.shape)
-                # forward pass
-                y_train_pred = model(X_train)
-                # print("y_train_pred shape:", y_train_pred.shape)
-
-                # calculate the loss
-                loss_train_this_batch = loss(y_train_pred, y_train)
-                loss_train = loss_train + loss_train_this_batch.item()
-
-                # zero grad
-                optimizer.zero_grad()
-
-                # backward
-                loss_train_this_batch.backward()
-
-                # update weights
-                optimizer.step()
-
-                # append to array
-                array_engines_train[
-                    iter_train * batch_size : iter_train * batch_size + len(X_train)
-                ] = engines_train.detach().numpy()
-                array_y_train_pred_scaled[
-                    iter_train * batch_size : iter_train * batch_size + len(X_train)
-                ] = y_train_pred.detach().numpy()
-                array_y_train_scaled[
-                    iter_train * batch_size : iter_train * batch_size + len(X_train)
-                ] = y_train.detach().numpy()
-
-            model.eval()
-            with torch.no_grad():
-                for iter_test, (X_test, y_test) in enumerate(dataloader_test):
-
-                    engines_test = X_test[:, 0, 0]
-                    X_test = X_test[:, :, 1:]
-
-                    # forward pass
-                    y_test_pred = model(X_test)
-
-                    # calculate the loss
-                    loss_test_this_batch = loss(y_test_pred, y_test)
-                    loss_test = loss_test + loss_test_this_batch.item()
-
-                    # append to array
-                    array_engines_test[
-                        iter_test * batch_size : iter_test * batch_size + len(X_test)
-                    ] = engines_test.detach().numpy()
-                    array_y_test_pred_scaled[
-                        iter_test * batch_size : iter_test * batch_size + len(X_test)
-                    ] = y_test_pred.detach().numpy()
-                    array_y_test_scaled[
-                        iter_test * batch_size : iter_test * batch_size + len(X_test)
-                    ] = y_test.detach().numpy()
-
-            # calculate the mean loss normalize
-            loss_train = loss_train / len(dataloader_train)
-            loss_test = loss_test / len(dataloader_test)
-
-            # calculate original loss
-            loss_train_unnormalize = self.loss_unnormalize(
-                array_y_scaled=array_y_train_scaled,
-                array_y_pred_scaled=array_y_train_pred_scaled,
-                array_engines=array_engines_train,
-                scaler=self.scaler_train,
+            # training mode
+            self.iteration_loop(
+                model=model,
+                dataloader=dataloader_train,
                 loss=loss,
-            )
-            loss_test_unnormalize = self.loss_unnormalize(
-                array_y_scaled=array_y_test_scaled,
-                array_y_pred_scaled=array_y_test_pred_scaled,
-                array_engines=array_engines_test,
-                scaler=self.scaler_test,
-                loss=loss,
+                optimizer=optimizer,
+                ep=ep,
+                configurations=configurations_data,
+                training_mode=True,
+                print_out=True,
             )
 
-            # report the loss
-            print(f"Epoch {ep}")
-            print(
-                f"Train Loss scaled: {loss_train:.4f} | Test Loss scaled: {loss_test:.4f}"
+            # eval mode
+            self.iteration_loop(
+                model=model,
+                dataloader=dataloader_test,
+                loss=loss,
+                optimizer=optimizer,
+                ep=ep,
+                configurations=configurations_data,
+                training_mode=False,
+                print_out=True,
             )
-            print(
-                f"Train Loss: {loss_train_unnormalize:.4f} | Test Loss: {loss_test_unnormalize:.4f}"
-            )
-            print()
+
+        # save the model
+        self.save_model(path_model=name_model, state_dict=model.state_dict())
 
 
 if __name__ == "__main__":
@@ -255,20 +344,24 @@ if __name__ == "__main__":
     name_subset = "FD001"
     window_size = 30
     hop_size = 1
-    normalize = True
+    normalize_x = True
+    normalize_y = False
     batch_size = 256
     num_heads = 2
     d_ff = 16
     p_drop = 0.1
+    d_regressor = 1
+    d_out_embedding = 2
     n_layers = 1
     lr = 0.001
-    epochs = 100
+    epochs = 36
 
     lllc = LifeLongLearningCMAPSS(name_subset=name_subset)
     lllc.regression(
         window_size=window_size,
         hop_size=hop_size,
-        normalize=normalize,
+        normalize_x=normalize_x,
+        normalize_y=normalize_y,
         batch_size=batch_size,
         num_heads=num_heads,
         d_ff=d_ff,
