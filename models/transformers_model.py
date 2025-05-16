@@ -56,7 +56,7 @@ class MultiHeadAttention(nn.Module):
         self.d_k = d_model // num_heads
 
         # Wq, Wk, Wv as weights of the linear layer with in and out_chanels equal to d_models
-        # X [B,S,D] @ Wq [D,D] = Q [B,S,D]
+        # X [batch_size, seq_length, d_model] @ Wq [d_model,d_model] = Q [batch_size, seq_length, d_model]
         self.W_q = nn.Linear(d_model, d_model)
         self.W_k = nn.Linear(d_model, d_model)
         self.W_v = nn.Linear(d_model, d_model)
@@ -73,12 +73,21 @@ class MultiHeadAttention(nn.Module):
         )  # shape [batch_size, self.num_heads, seq_length, self.d_k]
 
     def scaled_dot_product_attention(
-        self, Q: torch.Tensor, K: torch.Tensor, V: torch.Tensor
+        self,
+        Q: torch.Tensor,
+        K: torch.Tensor,
+        V: torch.Tensor,
+        mask: torch.Tensor = None,
     ):
         # attention score. Q,K,V [batch_size, self.num_heads, seq_length, self.d_k],
         # K.T [batch_size, self.num_heads, self.d_k, seq_length]
-        # attention score [batch_size, num_heads, seq_len, seq_len]
+        # attention score [batch_size  , num_heads, seq_len, seq_len]
         attention_score = torch.matmul(Q, K.transpose(-2, -1)) / np.sqrt(self.d_k)
+
+        # apply mask
+        if mask is not None:
+            # add mask to attention score
+            attention_score = attention_score.masked_fill(mask == 0, -1e9)
 
         # attention weights [batch_size, num_heads, seq_len, seq_len]
         attention_weights = torch.softmax(attention_score, dim=-1)
@@ -96,7 +105,7 @@ class MultiHeadAttention(nn.Module):
         # shape [batch_size, seq_len, self.d_model]
         return x.transpose(1, 2).reshape(batch_size, seq_length, self.d_model)
 
-    def forward(self, x: torch.Tensor):
+    def forward(self, x: torch.Tensor, mask: torch.Tensor = None):
 
         # Q,K,V from x and W from linear layer
         Q = self.W_q(x)
@@ -109,7 +118,7 @@ class MultiHeadAttention(nn.Module):
         V = self.split_head(V)
 
         # attention output
-        attention_output = self.scaled_dot_product_attention(Q=Q, K=K, V=V)
+        attention_output = self.scaled_dot_product_attention(Q=Q, K=K, V=V, mask=mask)
 
         # combine heads
         combine_heads = self.combine_heads(attention_output)
@@ -139,18 +148,47 @@ class PostionWiseFeedForward(nn.Module):
 class EncoderLayer(nn.Module):
     def __init__(self, d_model, num_heads, d_ff, p_drop):
         super().__init__()
-        self.attention = MultiHeadAttention(d_model=d_model, num_heads=num_heads)
+        self.multi_head_attention = MultiHeadAttention(
+            d_model=d_model, num_heads=num_heads
+        )
         self.feed_forward = PostionWiseFeedForward(d_model=d_model, d_ff=d_ff)
         self.norm1 = nn.LayerNorm(normalized_shape=d_model)
         self.norm2 = nn.LayerNorm(normalized_shape=d_model)
         self.dropout = nn.Dropout(p=p_drop)
 
-    def forward(self, x: torch.Tensor):
-        attention_output = self.attention(x)
+    def forward(self, x: torch.Tensor, mask: torch.Tensor = None):
+        attention_output = self.multi_head_attention(x, mask=mask)
         x = self.norm1(x + self.dropout(attention_output))
         ff_output = self.feed_forward(x)
         x = self.norm2(x + self.dropout(ff_output))
 
+        return x
+
+
+class Regressor(nn.Module):
+    def __init__(self, d_encoder, d_out_embedding, d_regressor):
+        super().__init__()
+        self.embedding_reg = nn.Linear(d_encoder, d_out_embedding)
+        self.regressor = nn.Linear(d_out_embedding, d_regressor)
+
+    def embedding_regressor(self, x: torch.Tensor):
+        """
+        embedding for ploting, a layer before regressor
+        """
+        x = self.embedding_reg(x)
+        return x
+
+    def forward(self, x: torch.Tensor):
+        x = self.embedding_regressor(x)
+        rul = self.regressor(x)
+        return rul.reshape(len(x))
+
+    def return_embedding_regressor(self, x: torch.Tensor):
+        """
+        embedding output in no_grad mode
+        """
+        with torch.no_grad():
+            x = self.embedding_regressor(x)
         return x
 
 
@@ -163,8 +201,6 @@ class Encoder(nn.Module):
         d_ff,
         p_drop,
         n_layers,
-        d_out_embedding,
-        d_regressor,
     ):
         super().__init__()
         self.positional_encoding = PositionalEncoding(
@@ -179,40 +215,149 @@ class Encoder(nn.Module):
             ]
         )
         self.flatten = nn.Flatten()
-        self.embedding_output = nn.Linear(
-            in_features=d_model * seq_length, out_features=d_out_embedding
-        )
-        self.regressor = nn.Linear(
-            in_features=d_out_embedding, out_features=d_regressor
-        )
 
-    def embedding(self, x: torch.Tensor):
+    def forward(self, x: torch.Tensor):
         """
-        embedding output
+        embedding of the encoder
         """
         x = self.positional_encoding(x)
         for layer in self.encoder_layers:
             x = layer(x)
         x = self.flatten(x)
-        embedding = self.embedding_output(x)
 
-        return embedding
+        return x
+
+
+class LatentSpace(nn.Module):
+    def __init__(self, d_encoder, d_z):
+        super().__init__()
+        self.latent_mean = nn.Linear(d_encoder, d_z)
+        self.latent_log_var = nn.Linear(d_encoder, d_z)
 
     def forward(self, x: torch.Tensor):
         """
-        regressor output
+        latent space z
         """
-        embedding = self.embedding(x)
-        rul = self.regressor(embedding)
+        mean = self.latent_mean(x)
+        log_var = self.latent_log_var(x)
 
-        return rul.reshape(len(x))
+        # reparameterization trick
+        std = torch.exp(0.5 * log_var)
+        eps = torch.randn_like(std)
+        z = mean + eps * std
 
-    def return_embedding(self, x: torch.Tensor):
+        return z, mean, log_var
+
+
+class DecoderLayerVAE(nn.Module):
+    def __init__(self, d_model, num_heads, d_ff, p_drop):
+        super().__init__()
+
+        self.multi_head_attention = MultiHeadAttention(
+            d_model=d_model, num_heads=num_heads
+        )
+        self.feed_forward = PostionWiseFeedForward(d_model=d_model, d_ff=d_ff)
+        self.norm1 = nn.LayerNorm(normalized_shape=d_model)
+        self.norm2 = nn.LayerNorm(normalized_shape=d_model)
+        self.dropout = nn.Dropout(p=p_drop)
+
+    def forward(self, x: torch.Tensor, mask: torch.Tensor = None):
         """
-        embedding output in no_grad mode
+        one layer of the decoder
         """
-        with torch.no_grad():
-            return self.embedding(x)
+        attention_output = self.multi_head_attention(x, mask=mask)
+        x = self.norm1(x + self.dropout(attention_output))
+        ff_output = self.feed_forward(x)
+        x = self.norm2(x + self.dropout(ff_output))
+        return x
+
+
+class DecoderVAE(nn.Module):
+    def __init__(
+        self,
+        d_z,
+        d_model,
+        num_heads,
+        d_ff,
+        p_drop,
+        n_layers,
+    ):
+        super().__init__()
+        self.decoder_layers = nn.ModuleList(
+            [
+                DecoderLayerVAE(
+                    d_model=d_model,
+                    num_heads=num_heads,
+                    d_ff=d_ff,
+                    p_drop=p_drop,
+                )
+                for _ in range(n_layers)
+            ]
+        )
+
+    def forward(self, x: torch.Tensor):
+        """
+        decoder of the VAE
+        """
+        for layer in self.decoder_layers:
+            x = layer(x)
+        return x
+
+
+class TransformerVAE(nn.Module):
+    def __init__(
+        self,
+        seq_length,
+        d_model,
+        num_heads,
+        d_ff,
+        p_drop,
+        n_layers,
+        d_out_embedding,
+        d_regressor,
+        d_z,
+    ):
+        super().__init__()
+        d_encoder = d_model * seq_length
+        self.encoder = Encoder(
+            seq_length=seq_length,
+            d_model=d_model,
+            num_heads=num_heads,
+            d_ff=d_ff,
+            p_drop=p_drop,
+            n_layers=n_layers,
+        )
+        self.regressor = Regressor(
+            d_encoder=d_encoder,
+            d_out_embedding=d_out_embedding,
+            d_regressor=d_regressor,
+        )
+        self.seq_length = seq_length
+        self.d_model = d_model
+        self.latent_space = LatentSpace(d_encoder=d_encoder, d_z=d_z)
+        self.fc_z = nn.Linear(d_z, d_model * seq_length)
+        self.decoder = DecoderVAE(
+            d_model=d_model,
+            num_heads=num_heads,
+            d_ff=d_ff,
+            p_drop=p_drop,
+            n_layers=n_layers,
+            d_z=d_z,
+        )
+
+    def forward(self, x: torch.Tensor):
+        x = self.encoder(x)
+        z, mean, log_var = self.latent_space(x)
+        z = self.fc_z(z)
+        z = z.view(z.shape[0], -1, self.d_model)
+
+        x_ = self.decoder(z)
+        return x_, mean, log_var
+
+    def forward_regressor(self, x: torch.Tensor):
+        x = self.encoder(x)
+        rul = self.regressor(x)
+        return rul
 
 
 if __name__ == "__main__":
@@ -226,28 +371,44 @@ if __name__ == "__main__":
     p_drop = 0.1
     d_out_embedding = 3
     d_regressor = 1
+    d_z = 2
     X = torch.randn(batch_size, seq_len, embedding)
     print("X shape:", X.shape)
 
     # mha = MultiHeadAttention(d_model=embedding, num_heads=num_heads)
     # out = mha(X)
 
-    encoder = Encoder(
+    # encoder = Encoder(
+    #     d_model=embedding,
+    #     num_heads=num_heads,
+    #     d_ff=d_ff,
+    #     p_drop=p_drop,
+    #     n_layers=n_layers,
+    #     d_regressor=d_regressor,
+    #     d_out_embedding=d_out_embedding,
+    #     seq_length=seq_len,
+    # )
+
+    # out = encoder(X)
+    # print("out shape:", out.shape)
+
+    # summary(encoder)
+
+    # pe = PositionalEncoding(d_model=embedding, max_seq_length=seq_len)
+    # out = pe(X)
+    # print("out shape:", out.shape)
+
+    vae = TransformerVAE(
+        seq_length=seq_len,
         d_model=embedding,
         num_heads=num_heads,
         d_ff=d_ff,
         p_drop=p_drop,
         n_layers=n_layers,
-        d_regressor=d_regressor,
         d_out_embedding=d_out_embedding,
-        seq_length=seq_len,
+        d_regressor=d_regressor,
+        d_z=d_z,
     )
-
-    out = encoder(X)
-    print("out shape:", out.shape)
-
-    summary(encoder)
-
-    # pe = PositionalEncoding(d_model=embedding, max_seq_length=seq_len)
-    # out = pe(X)
-    # print("out shape:", out.shape)
+    out = vae(X)
+    for i in out:
+        print("out shape:", i.shape)
