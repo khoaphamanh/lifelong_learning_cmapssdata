@@ -1,4 +1,4 @@
-from transformers_model import Encoder
+from transformers_model import TransformerVAE
 import torch
 import torch.nn as nn
 import numpy as np
@@ -58,29 +58,31 @@ class LifeLongLearningCMAPSS(Preprocessing):
 
         return dataset_train, dataset_test
 
-    def load_model_regression(
+    def load_model(
         self,
+        seq_length,
         d_model,
         num_heads,
         d_ff,
         p_drop,
         n_layers,
-        d_out_embedding,
+        d_reg_embedding,
         d_regressor,
-        seq_length,
+        d_z,
     ):
         """
         transformer model for regression
         """
-        model = Encoder(
+        model = TransformerVAE(
+            seq_length=seq_length,
             d_model=d_model,
             num_heads=num_heads,
             d_ff=d_ff,
             p_drop=p_drop,
             n_layers=n_layers,
-            d_out_embedding=d_out_embedding,
+            d_reg_embedding=d_reg_embedding,
             d_regressor=d_regressor,
-            seq_length=seq_length,
+            d_z=d_z,
         )
 
         return model
@@ -103,6 +105,12 @@ class LifeLongLearningCMAPSS(Preprocessing):
         torch.save(saved_file, path_model)
         print("model state dict saved at", path_model)
 
+    def rmse(self, y_true, y_pred):
+        """
+        calculate the root mean square error
+        """
+        return np.sqrt(np.mean((y_true - y_pred) ** 2))
+
     def iteration_loop(
         self,
         model,
@@ -115,10 +123,16 @@ class LifeLongLearningCMAPSS(Preprocessing):
         print_out=False,
         return_arrays=False,
         kind_data="train",
+        regression=True,
     ):
         """
         iteration loop in each epoch in training mode or evaluation mode
         """
+        if regression:
+            task = "Regression"
+        else:
+            task = "Reconstruction"
+
         if training_mode:
             model.train()
             mode = torch.enable_grad()
@@ -184,18 +198,27 @@ class LifeLongLearningCMAPSS(Preprocessing):
             # calculate the mean loss normalize
             loss_total = loss_total / len(dataloader)
 
+            # calculate rmse loss
+            loss_rmse_total = self.rmse(array_y_true, array_y_pred)
+
             # print out
             if print_out:
+
+                # print mode
+                print(f"Mode: {kind_data}, Task: {task}")
 
                 # report the loss
                 if training_mode:
                     kind = "Train"
                     if ep is not None:
                         print(f"Epoch {ep}")
-                    print(f"{kind} Loss: {loss_total:.4f} | ", end="")
+                    print(
+                        f"{kind} MAE: {loss_total:.4f} RMSE: {loss_rmse_total:.4f} | ",
+                        end="",
+                    )
                 else:
                     kind = "Test"
-                    print(f"{kind} Loss: {loss_total:.4f}")
+                    print(f"{kind} MAE: {loss_total:.4f} RMSE: {loss_rmse_total:.4f}")
                     print()
 
         if return_arrays:
@@ -213,7 +236,8 @@ class LifeLongLearningCMAPSS(Preprocessing):
         p_drop=0.1,
         n_layers=1,
         d_regressor=1,
-        d_out_embedding=3,
+        d_reg_embedding=3,
+        d_z=8,
         lr=0.001,
         epochs=20,
     ):
@@ -239,15 +263,16 @@ class LifeLongLearningCMAPSS(Preprocessing):
 
         # load model transformer
         d_model = dataloader_train.dataset.tensors[0].shape[-1] - 1
-        model = self.load_model_regression(
+        model = self.load_model(
             d_model=d_model,
             num_heads=num_heads,
             d_ff=d_ff,
             p_drop=p_drop,
             n_layers=n_layers,
-            d_out_embedding=d_out_embedding,
+            d_reg_embedding=d_reg_embedding,
             d_regressor=d_regressor,
             seq_length=window_size,
+            d_z=d_z,
         )
         summary(model)
 
@@ -264,8 +289,9 @@ class LifeLongLearningCMAPSS(Preprocessing):
             p_drop=p_drop,
             n_layers=n_layers,
             d_regressor=d_regressor,
-            d_out_embedding=d_out_embedding,
+            d_out_embedding=d_reg_embedding,
             lr=lr,
+            d_z=d_z,
             epochs=epochs,
         )
 
@@ -314,7 +340,8 @@ class LifeLongLearningCMAPSS(Preprocessing):
         p_drop=0.1,
         n_layers=1,
         d_regressor=1,
-        d_out_embedding=3,
+        d_reg_embedding=3,
+        d_z=8,
         lr=0.001,
         epochs=20,
     ):
@@ -334,7 +361,7 @@ class LifeLongLearningCMAPSS(Preprocessing):
                 p_drop=p_drop,
                 n_layers=n_layers,
                 d_regressor=d_regressor,
-                d_out_embedding=d_out_embedding,
+                d_reg_embedding=d_reg_embedding,
                 lr=lr,
                 epochs=epochs,
             )
@@ -388,7 +415,7 @@ if __name__ == "__main__":
     torch.manual_seed(1998)
 
     # hyperparameters
-    name_subset = "FD001"
+    name_subset = "FD002"
     window_size = 30
     hop_size = 1
     normalize_x = True
@@ -397,9 +424,10 @@ if __name__ == "__main__":
     num_heads = 2
     d_ff = 16
     p_drop = 0.1
+    d_reg_embedding = 2
     d_regressor = 1
-    d_out_embedding = 2
     n_layers = 1
+    d_z = 8
     lr = 0.001
     epochs = 36
 
@@ -412,9 +440,10 @@ if __name__ == "__main__":
         batch_size=batch_size,
         num_heads=num_heads,
         d_ff=d_ff,
-        d_out_embedding=d_out_embedding,
+        d_reg_embedding=d_reg_embedding,
         p_drop=p_drop,
         n_layers=n_layers,
         lr=lr,
+        d_z=d_z,
         epochs=epochs,
     )
