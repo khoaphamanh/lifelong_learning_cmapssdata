@@ -105,12 +105,18 @@ class MultiHeadAttention(nn.Module):
         # shape [batch_size, seq_len, self.d_model]
         return x.transpose(1, 2).reshape(batch_size, seq_length, self.d_model)
 
-    def forward(self, x: torch.Tensor, mask: torch.Tensor = None):
+    def forward(
+        self,
+        Q: torch.Tensor,
+        K: torch.Tensor,
+        V: torch.Tensor,
+        mask: torch.Tensor = None,
+    ):
 
         # Q,K,V from x and W from linear layer
-        Q = self.W_q(x)
-        K = self.W_k(x)
-        V = self.W_v(x)
+        Q = self.W_q(Q)
+        K = self.W_k(K)
+        V = self.W_v(V)
 
         # split to num_heads
         Q = self.split_head(Q)
@@ -157,7 +163,7 @@ class EncoderLayer(nn.Module):
         self.dropout = nn.Dropout(p=p_drop)
 
     def forward(self, x: torch.Tensor, mask: torch.Tensor = None):
-        attention_output = self.multi_head_attention(x, mask=mask)
+        attention_output = self.multi_head_attention(x, x, x, mask=mask)
         x = self.norm1(x + self.dropout(attention_output))
         ff_output = self.feed_forward(x)
         x = self.norm2(x + self.dropout(ff_output))
@@ -166,10 +172,10 @@ class EncoderLayer(nn.Module):
 
 
 class Regressor(nn.Module):
-    def __init__(self, d_encoder, d_out_embedding, d_regressor):
+    def __init__(self, d_encoder, d_reg_embedding, d_regressor):
         super().__init__()
-        self.embedding_reg = nn.Linear(d_encoder, d_out_embedding)
-        self.regressor = nn.Linear(d_out_embedding, d_regressor)
+        self.embedding_reg = nn.Linear(d_encoder, d_reg_embedding)
+        self.regressor = nn.Linear(d_reg_embedding, d_regressor)
 
     def embedding_regressor(self, x: torch.Tensor):
         """
@@ -265,7 +271,7 @@ class DecoderLayerVAE(nn.Module):
         """
         one layer of the decoder
         """
-        attention_output = self.multi_head_attention(x, mask=mask)
+        attention_output = self.multi_head_attention(x, x, x, mask=mask)
         x = self.norm1(x + self.dropout(attention_output))
         ff_output = self.feed_forward(x)
         x = self.norm2(x + self.dropout(ff_output))
@@ -313,7 +319,7 @@ class TransformerVAE(nn.Module):
         d_ff,
         p_drop,
         n_layers,
-        d_out_embedding,
+        d_reg_embedding,
         d_regressor,
         d_z,
     ):
@@ -329,7 +335,7 @@ class TransformerVAE(nn.Module):
         )
         self.regressor = Regressor(
             d_encoder=d_encoder,
-            d_out_embedding=d_out_embedding,
+            d_reg_embedding=d_reg_embedding,
             d_regressor=d_regressor,
         )
         self.seq_length = seq_length
@@ -350,7 +356,6 @@ class TransformerVAE(nn.Module):
         z, mean, log_var = self.latent_space(x)
         z = self.fc_z(z)
         z = z.view(z.shape[0], -1, self.d_model)
-
         x_ = self.decoder(z)
         return x_, mean, log_var
 
@@ -360,12 +365,142 @@ class TransformerVAE(nn.Module):
         return rul
 
 
+class DecoderLayer(nn.Module):
+    def __init__(self, d_model, num_heads, d_ff, p_drop):
+        super().__init__()
+        self.multi_head_attention = MultiHeadAttention(
+            d_model=d_model, num_heads=num_heads
+        )
+        self.cross_attention = MultiHeadAttention(d_model=d_model, num_heads=num_heads)
+        self.feed_forward = PostionWiseFeedForward(d_model=d_model, d_ff=d_ff)
+        self.norm1 = nn.LayerNorm(normalized_shape=d_model)
+        self.norm2 = nn.LayerNorm(normalized_shape=d_model)
+        self.norm3 = nn.LayerNorm(normalized_shape=d_model)
+        self.dropout = nn.Dropout(p=p_drop)
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        encoder_output: torch.Tensor,
+        source_mask: torch.Tensor = None,
+        target_mask: torch.Tensor = None,
+    ):
+        # attention_mask_output from target sequence
+        attention_mask_output = self.multi_head_attention(x, x, x, mask=target_mask)
+        x = self.norm1(x + self.dropout(attention_mask_output))
+
+        # attention from encoder and attention_mask_output
+        attention_encoder_output = self.cross_attention(
+            x, encoder_output, encoder_output, mask=source_mask
+        )
+        x = self.norm2(x + self.dropout(attention_encoder_output))
+
+        # feed forward
+        ff_output = self.feed_forward(x)
+        x = self.norm3(x + self.dropout(ff_output))
+
+        return x
+
+
+class TransformerTranslator(nn.Module):
+    def __init__(
+        self,
+        sorce_vocab_size=100,
+        target_vocab_size=100,
+        d_model=512,
+        num_heads=8,
+        d_ff=2048,
+        p_drop=0.1,
+        num_layers=6,
+        seq_length=10,
+    ):
+        super().__init__()
+        # embedding layer
+        self.encoder_embedding = nn.Embedding(
+            num_embeddings=sorce_vocab_size, embedding_dim=d_model
+        )
+        self.decoder_embedding = nn.Embedding(
+            num_embeddings=target_vocab_size, embedding_dim=d_model
+        )
+
+        # positional encoding
+        self.positional_encoding = PositionalEncoding(
+            d_model=d_model, max_seq_length=seq_length
+        )
+
+        # encoder layers
+        self.encoder_layers = nn.ModuleList(
+            [
+                EncoderLayer(
+                    d_model=d_model, num_heads=num_heads, d_ff=d_ff, p_drop=p_drop
+                )
+                for _ in range(num_layers)
+            ]
+        )
+
+        # decoder layers
+        self.decoder_layers = nn.ModuleList(
+            [
+                DecoderLayer(
+                    d_model=d_model, num_heads=num_heads, d_ff=d_ff, p_drop=p_drop
+                )
+                for _ in range(num_layers)
+            ]
+        )
+
+        # fully connected layer
+        self.fc = nn.Linear(d_model, target_vocab_size)
+        self.softmax = nn.Softmax(dim=-1)
+        self.dropout = nn.Dropout(p=p_drop)
+
+    def generate_mask(self, src, tgt):
+        src_mask = (src != 0).unsqueeze(1).unsqueeze(2)
+        print("src_mask:", src_mask)
+        tgt_mask = (tgt != 0).unsqueeze(1).unsqueeze(3)
+        seq_length = tgt.size(1)
+        nopeak_mask = (
+            1 - torch.triu(torch.ones(1, seq_length, seq_length), diagonal=1)
+        ).bool()
+        tgt_mask = tgt_mask & nopeak_mask
+        print("tgt_mask:", tgt_mask)
+        return src_mask, tgt_mask
+
+    def forward(self, src: torch.Tensor, tgt: torch.Tensor):
+
+        # init the mask
+        src_mask, tgt_mask = self.generate_mask(src, tgt)
+
+        # embedding
+        src_embedding = self.encoder_embedding(src)
+        tgt_embedding = self.decoder_embedding(tgt)
+
+        # positional encoding
+        src_embedding = self.positional_encoding(src_embedding)
+        tgt_embedding = self.positional_encoding(tgt_embedding)
+
+        # encoder
+        encoder_output = src_embedding
+        for layer in self.encoder_layers:
+            encoder_output = layer(encoder_output, mask=src_mask)
+
+        # decoder
+        decoder_output = tgt_embedding
+        for layer in self.decoder_layers:
+            decoder_output = layer(
+                decoder_output,
+                encoder_output,
+                source_mask=src_mask,
+                target_mask=tgt_mask,
+            )
+        return
+
+
 if __name__ == "__main__":
     torch.manual_seed(1998)
     batch_size = 5
     seq_len = 4
     embedding = 14
-    num_heads = 2
+    num_heads = 1
     n_layers = 2
     d_ff = 8
     p_drop = 0.1
@@ -398,17 +533,33 @@ if __name__ == "__main__":
     # out = pe(X)
     # print("out shape:", out.shape)
 
-    vae = TransformerVAE(
-        seq_length=seq_len,
+    # vae = TransformerVAE(
+    #     seq_length=seq_len,
+    #     d_model=embedding,
+    #     num_heads=num_heads,
+    #     d_ff=d_ff,
+    #     p_drop=p_drop,
+    #     n_layers=n_layers,
+    #     d_reg_embedding=d_out_embedding,
+    #     d_regressor=d_regressor,
+    #     d_z=d_z,
+    # )
+    # out = vae(X)
+    # for i in out:
+    #     print("out shape:", i.shape)
+
+    transfomer_translator = TransformerTranslator(
+        sorce_vocab_size=100,
+        target_vocab_size=100,
         d_model=embedding,
         num_heads=num_heads,
         d_ff=d_ff,
         p_drop=p_drop,
-        n_layers=n_layers,
-        d_out_embedding=d_out_embedding,
-        d_regressor=d_regressor,
-        d_z=d_z,
+        num_layers=n_layers,
+        seq_length=seq_len,
     )
-    out = vae(X)
-    for i in out:
-        print("out shape:", i.shape)
+    src = torch.randint(2, 100, (batch_size, seq_len))
+    tgt = torch.randint(2, 100, (batch_size, seq_len))
+    src_mask, tgt_mask = transfomer_translator.generate_mask(src, tgt)
+    print("src_mask shape:", src_mask.shape)
+    print("tgt_mask shape:", tgt_mask.shape)
