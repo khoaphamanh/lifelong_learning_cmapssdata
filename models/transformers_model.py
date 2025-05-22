@@ -454,15 +454,63 @@ class TransformerTranslator(nn.Module):
         self.dropout = nn.Dropout(p=p_drop)
 
     def generate_mask(self, src, tgt):
+        """
+        create the mask for the encoder and decoder
+        input X shape [batch_size = 5, seq_length = 4]
+        also False if padding
+        encoder mask:
+        [[[[True, True, True, True]]],
+
+
+        [[[True, True, True, True]]],
+
+
+        [[[True, True, True, True]]],
+
+
+        [[[True, True, True, True]]],
+
+
+        [[[True, True, True, True]]]]
+
+        decoder mask:
+
+        [[[[ True, False, False, False],
+          [ True,  True, False, False],
+          [ True,  True,  True, False],
+          [ True,  True,  True,  True]]],
+
+
+        [[[ True, False, False, False],
+          [ True,  True, False, False],
+          [ True,  True,  True, False],
+          [ True,  True,  True,  True]]],
+
+
+        [[[ True, False, False, False],
+          [ True,  True, False, False],
+          [ True,  True,  True, False],
+          [ True,  True,  True,  True]]],
+
+
+        [[[ True, False, False, False],
+          [ True,  True, False, False],
+          [ True,  True,  True, False],
+          [ True,  True,  True,  True]]],
+
+
+        [[[ True, False, False, False],
+          [ True,  True, False, False],
+          [ True,  True,  True, False],
+          [ True,  True,  True,  True]]]]
+        """
         src_mask = (src != 0).unsqueeze(1).unsqueeze(2)
-        print("src_mask:", src_mask)
         tgt_mask = (tgt != 0).unsqueeze(1).unsqueeze(3)
         seq_length = tgt.size(1)
         nopeak_mask = (
             1 - torch.triu(torch.ones(1, seq_length, seq_length), diagonal=1)
         ).bool()
         tgt_mask = tgt_mask & nopeak_mask
-        print("tgt_mask:", tgt_mask)
         return src_mask, tgt_mask
 
     def forward(self, src: torch.Tensor, tgt: torch.Tensor):
@@ -492,15 +540,58 @@ class TransformerTranslator(nn.Module):
                 source_mask=src_mask,
                 target_mask=tgt_mask,
             )
-        return
+        output = self.fc(decoder_output)
+        return output
+
+    def generate(self, src, max_len=20, sos_token=1, eos_token=2):
+        # Encode source
+        src_mask = (src != 0).unsqueeze(1).unsqueeze(2)
+        src_embedding = self.encoder_embedding(src)
+        src_embedding = self.positional_encoding(src_embedding)
+        encoder_output = src_embedding
+        for layer in self.encoder_layers:
+            encoder_output = layer(encoder_output, mask=src_mask)
+
+        # Initialize target sequence with <sos>
+        # Start with a target sequence tensor containing only the <sos> (start-of-sequence) token for each batch item.
+        tgt = torch.full((src.size(0), 1), sos_token, dtype=torch.long).to(src.device)
+
+        for _ in range(max_len):
+            tgt_mask = self.generate_mask(src, tgt)[1]  # get tgt_mask for current tgt
+            tgt_embedding = self.decoder_embedding(tgt)
+            tgt_embedding = self.positional_encoding(tgt_embedding)
+
+            decoder_output = tgt_embedding
+            for layer in self.decoder_layers:
+                decoder_output = layer(
+                    decoder_output,
+                    encoder_output,
+                    source_mask=src_mask,
+                    target_mask=tgt_mask,
+                )
+
+            output = self.fc(decoder_output)  # [batch, seq_len, vocab_size]
+            print("output:", output)
+            next_token_logits = output[:, -1, :]  # take logits for last token
+            print("next_token_logits:", next_token_logits)
+            next_token = next_token_logits.argmax(dim=-1, keepdim=True)
+            print("next_token:", next_token)
+
+            tgt = torch.cat([tgt, next_token], dim=1)
+
+            break
+            if (next_token == eos_token).all():
+                break
+
+        return tgt
 
 
 if __name__ == "__main__":
-    torch.manual_seed(1998)
+    torch.manual_seed(98789)
     batch_size = 5
-    seq_len = 4
+    seq_len = 10
     embedding = 14
-    num_heads = 1
+    num_heads = 2
     n_layers = 2
     d_ff = 8
     p_drop = 0.1
@@ -508,7 +599,7 @@ if __name__ == "__main__":
     d_regressor = 1
     d_z = 2
     X = torch.randn(batch_size, seq_len, embedding)
-    print("X shape:", X.shape)
+    # print("X shape:", X.shape)
 
     # mha = MultiHeadAttention(d_model=embedding, num_heads=num_heads)
     # out = mha(X)
@@ -548,9 +639,11 @@ if __name__ == "__main__":
     # for i in out:
     #     print("out shape:", i.shape)
 
+    sorce_vocab_size = 100
+    target_vocab_size = 4
     transfomer_translator = TransformerTranslator(
-        sorce_vocab_size=100,
-        target_vocab_size=100,
+        sorce_vocab_size=sorce_vocab_size,
+        target_vocab_size=target_vocab_size,
         d_model=embedding,
         num_heads=num_heads,
         d_ff=d_ff,
@@ -558,8 +651,30 @@ if __name__ == "__main__":
         num_layers=n_layers,
         seq_length=seq_len,
     )
-    src = torch.randint(2, 100, (batch_size, seq_len))
-    tgt = torch.randint(2, 100, (batch_size, seq_len))
-    src_mask, tgt_mask = transfomer_translator.generate_mask(src, tgt)
-    print("src_mask shape:", src_mask.shape)
-    print("tgt_mask shape:", tgt_mask.shape)
+    src = torch.randint(2, sorce_vocab_size, (batch_size, seq_len))
+    tgt = torch.randint(1, target_vocab_size, (batch_size, seq_len))
+    # src_mask, tgt_mask = transfomer_translator.generate_mask(src, tgt)
+    # print("src_mask shape:", src_mask.shape)
+    # print("tgt_mask shape:", tgt_mask.shape)
+
+    out = transfomer_translator(src, tgt)
+    print("out shape:", out.shape)
+
+    # batch size = 2, sequence length = 5
+    src = torch.tensor(
+        [
+            [5, 7, 9, 4],  # padded source sentence 1
+            [8, 3, 1, 0],  # padded source sentence 2
+        ]
+    )
+
+    # Put model in eval mode for inference
+    transfomer_translator.eval()
+
+    # Generate output sequences (batch size 2)
+    generated_sequences = transfomer_translator.generate(
+        src, max_len=10, sos_token=1, eos_token=2
+    )
+
+    print("generated_sequences shape:", generated_sequences.shape)
+    print(generated_sequences)
