@@ -261,7 +261,7 @@ class Analysis(Preprocessing):
                 df_f_e = df.loc[indices_engine, f]
 
                 # Show legend only once per engine
-                show_legend = bool(i == 0)
+                show_legend = bool(i == 0) if xaxis == "cycle" else False
 
                 # plot the timeseries for all units and a feature
                 xaxis_value = (
@@ -292,12 +292,17 @@ class Analysis(Preprocessing):
                 height=1200,
                 width=1600,
                 title_text=title,
-                xaxis_title="Cycle" if xaxis == "cycle" else "RUL",
-                xaxis=dict(autorange="reversed") if xaxis == "RUL" else dict(),
                 yaxis_title="Value",
                 legend_title="Engine",
                 template="plotly_white",
             )
+
+            # reverse x-axis for all subplots if xaxis == 'RUL'
+            if xaxis == "RUL":
+                for i in range(len(features)):
+                    axis_name = f"xaxis{i+1}" if i > 0 else "xaxis"
+                    fig["layout"][axis_name]["autorange"] = "reversed"
+                fig.update_xaxes(title_text="RUL", row=rows, col=cols)
 
         # save the image
         fig.write_image(path_name_file)
@@ -306,7 +311,7 @@ class Analysis(Preprocessing):
         return path_name_file
 
     def plot_visualize_all_engines_all_feature(
-        self, name_subset, type_data, normalize=False
+        self, name_subset, type_data, normalize=False, xaxis="cycle"
     ):
         """
         plot all the unit and all feature in one subplots, quy style
@@ -319,7 +324,7 @@ class Analysis(Preprocessing):
             name_subset=name_subset,
             type_data=type_data,
             normalize=normalize,
-            # xasis="cycle",
+            xasis=xaxis,
         )
 
         # check if exist:
@@ -341,7 +346,7 @@ class Analysis(Preprocessing):
             self.plotly_all_engines_all_feature(
                 path_name_file=path_name_file,
                 df=df,
-                xaxis="cycle",
+                xaxis=xaxis,
             )
 
             return path_name_file
@@ -468,6 +473,7 @@ if __name__ == "__main__":
                         name_subset=s,
                         type_data=t,
                         normalize=n,
+                        xaxis="RUL",
                     )
                 )
     # plot_visualize_all_unit_all_feature = analyxix.plot_visualize_all_unit_all_feature(
