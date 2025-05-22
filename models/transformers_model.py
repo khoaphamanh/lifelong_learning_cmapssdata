@@ -579,7 +579,6 @@ class TransformerTranslator(nn.Module):
 
             tgt = torch.cat([tgt, next_token], dim=1)
 
-            break
             if (next_token == eos_token).all():
                 break
 
