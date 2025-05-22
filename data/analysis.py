@@ -185,7 +185,7 @@ class Analysis(Preprocessing):
                 go.Scatter(
                     x=cycle,
                     y=value,
-                    mode="lines",
+                    mode="markers",
                     name=f"Feature {c}",
                     showlegend=True,
                 )
@@ -229,11 +229,87 @@ class Analysis(Preprocessing):
 
         return fig
 
-    def plot_visualize_all_unit_all_feature(
+    def plotly_all_engines_all_feature(
+        self,
+        path_name_file: str,
+        df: pd.DataFrame,
+        xaxis: str,
+    ):
+        """
+        plotly to plot all engines and all features, optional
+        """
+
+        # features and engines
+        features = df.columns[2:]
+        engines = df.iloc[:, 0].unique()
+
+        # plot the subplot
+        rows, cols = 4, 6
+        subplot_titles = [f"Feature {f}" for f in features]
+        fig = make_subplots(rows=rows, cols=cols, subplot_titles=subplot_titles)
+
+        # feature loop
+        for i, f in enumerate(features):
+            r = i // cols + 1
+            c = i % cols + 1
+
+            # engine loop
+            for e in engines:
+
+                # find the indices of the engine
+                indices_engine = np.where(df.iloc[:, 0] == e)[0]
+                df_f_e = df.loc[indices_engine, f]
+
+                # Show legend only once per engine
+                show_legend = bool(i == 0)
+
+                # plot the timeseries for all units and a feature
+                xaxis_value = (
+                    list(range(len(df_f_e)))
+                    if xaxis == "cycle"
+                    else np.flip(list(range(len(df_f_e))), axis=0)
+                )
+                color = "black" if xaxis == "RUL" else None
+                fig.add_trace(
+                    go.Scatter(
+                        x=xaxis_value,
+                        y=df_f_e.values,
+                        mode="markers",
+                        name=f"Engine {int(e)}" if show_legend else None,
+                        legendgroup=f"engine_{int(e)}",
+                        text=[f"Engine {int(e)}"] * len(df_f_e),
+                        hovertemplate="Engine %{text}<br>Cycle: %{x}<br>Value: %{y}<extra></extra>",
+                        showlegend=show_legend,
+                        marker=dict(size=2, color=color),
+                    ),
+                    row=r,
+                    col=c,
+                )
+
+            # tile and fig size
+            title = f"Subset {name_subset}, feature all, normalize {normalize}"
+            fig.update_layout(
+                height=1200,
+                width=1600,
+                title_text=title,
+                xaxis_title="Cycle" if xaxis == "cycle" else "RUL",
+                xaxis=dict(autorange="reversed") if xaxis == "RUL" else dict(),
+                yaxis_title="Value",
+                legend_title="Engine",
+                template="plotly_white",
+            )
+
+        # save the image
+        fig.write_image(path_name_file)
+        print(f"your plot is saved under {path_name_file}")
+
+        return path_name_file
+
+    def plot_visualize_all_engines_all_feature(
         self, name_subset, type_data, normalize=False
     ):
         """
-        plot all the unit and all feature in one subplots
+        plot all the unit and all feature in one subplots, quy style
         """
         # get the path of the image
         path_name_file = self.create_name(
@@ -243,6 +319,48 @@ class Analysis(Preprocessing):
             name_subset=name_subset,
             type_data=type_data,
             normalize=normalize,
+            # xasis="cycle",
+        )
+
+        # check if exist:
+        if os.path.exists(path_name_file):
+            print(f"your plot is saved under {path_name_file}")
+            return path_name_file
+
+        else:
+            # load df_engine
+            df, rul = self.load_visualize_df(
+                name_subset=name_subset,
+                type_data=type_data,
+                engine=None,
+                feature=None,
+                normalize=normalize,
+            )
+
+            # plot the image quy style
+            self.plotly_all_engines_all_feature(
+                path_name_file=path_name_file,
+                df=df,
+                xaxis="cycle",
+            )
+
+            return path_name_file
+
+    def plot_rul_right_same_color(
+        self,
+    ):
+        """
+        plot the RUL for all engines for every feature same color
+        """
+        # get the path of the image
+        path_name_file = self.create_name(
+            mother_directory=self.path_data_directory,
+            childrend_directory=self.directory_saved_plots,
+            end=self.end_png,
+            name_subset=name_subset,
+            type_data=type_data,
+            normalize=normalize,
+            xasis="rul",
         )
 
         # check if exist:
@@ -346,7 +464,7 @@ if __name__ == "__main__":
         for t in type_data:
             for n in normalize:
                 plot_visualize_all_unit_all_feature = (
-                    analyxix.plot_visualize_all_unit_all_feature(
+                    analyxix.plot_visualize_all_engines_all_feature(
                         name_subset=s,
                         type_data=t,
                         normalize=n,
