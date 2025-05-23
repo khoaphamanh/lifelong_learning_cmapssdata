@@ -66,7 +66,6 @@ class LifeLongLearningCMAPSS(Preprocessing):
         d_ff,
         p_drop,
         n_layers,
-        d_reg_embedding,
         d_regressor,
         d_z,
     ):
@@ -80,7 +79,6 @@ class LifeLongLearningCMAPSS(Preprocessing):
             d_ff=d_ff,
             p_drop=p_drop,
             n_layers=n_layers,
-            d_reg_embedding=d_reg_embedding,
             d_regressor=d_regressor,
             d_z=d_z,
         )
@@ -113,26 +111,22 @@ class LifeLongLearningCMAPSS(Preprocessing):
 
     def iteration_loop(
         self,
-        model,
+        model: TransformerVAE,
         dataloader,
         loss,
         optimizer,
         ep,
         dictionary_model,
+        lamda=-0.5,
         training_mode=True,
         print_out=False,
-        return_arrays=False,
         kind_data="train",
         regression=True,
     ):
         """
         iteration loop in each epoch in training mode or evaluation mode
         """
-        if regression:
-            task = "Regression"
-        else:
-            task = "Reconstruction"
-
+        # loss = nn.L1Loss(reduction="sum")cc
         if training_mode:
             model.train()
             mode = torch.enable_grad()
@@ -143,16 +137,19 @@ class LifeLongLearningCMAPSS(Preprocessing):
 
         with mode:
             # loss total
-            loss_total = 0
+            loss_regression_total = 0
+            loss_reconstruction_total = 0
+            loss_kl_total = 0
+            loss_vae_total = 0
 
             # saved array
-            d_out_embedding = dictionary_model["d_out_embedding"]
+            d_z = dictionary_model["d_z"]
             batch_size = dictionary_model["batch_size"]
             n_instances = dictionary_model[f"n_instances_{kind_data}"]
             array_engines = np.empty(shape=(n_instances))
             array_y_true = np.empty(shape=(n_instances))
             array_y_pred = np.empty(shape=(n_instances))
-            array_embedding = np.empty(shape=(n_instances, d_out_embedding))
+            array_embedding = np.empty(shape=(n_instances, d_z))
 
             for iter_mode, (X, y) in enumerate(dataloader):
 
@@ -161,13 +158,23 @@ class LifeLongLearningCMAPSS(Preprocessing):
                 X = X[:, :, 1:]
 
                 # forward pass
-                y_pred = model(X)
-                if return_arrays:
-                    embedding = model.return_embedding(X)
+                X_, y_pred, z, mean, log_var = model(X)
 
                 # calculate the loss
-                loss_this_batch = loss(y_pred, y)
-                loss_total = loss_total + loss_this_batch.item()
+                if regression:
+                    loss_this_batch = loss(y_pred, y)
+                    loss_regression_total = (
+                        loss_regression_total + loss_this_batch.item()
+                    )
+                else:
+                    loss_reconstruction = loss(X_, X)
+                    loss_kl = torch.sum(1 + log_var - mean**2 - torch.exp(log_var))
+                    loss_this_batch = loss_reconstruction + lamda * loss_kl
+                    loss_vae_total = loss_vae_total + loss_this_batch.item()
+                    loss_reconstruction_total = (
+                        loss_reconstruction_total + loss_reconstruction.item()
+                    )
+                    loss_kl_total = loss_kl_total + loss_kl.item()
 
                 # train if in training mode:
                 if training_mode:
@@ -181,48 +188,60 @@ class LifeLongLearningCMAPSS(Preprocessing):
                     optimizer.step()
 
                 # indexing to array
-                if return_arrays:
-                    array_engines[
-                        iter_mode * batch_size : iter_mode * batch_size + len(X)
-                    ] = engines.detach().numpy()
-                    array_y_pred[
-                        iter_mode * batch_size : iter_mode * batch_size + len(X)
-                    ] = y_pred.detach().numpy()
-                    array_y_true[
-                        iter_mode * batch_size : iter_mode * batch_size + len(X)
-                    ] = y.detach().numpy()
-                    array_embedding[
-                        iter_mode * batch_size : iter_mode * batch_size + len(X)
-                    ] = embedding.detach().numpy()
+                array_engines[
+                    iter_mode * batch_size : iter_mode * batch_size + len(X)
+                ] = engines.detach().numpy()
+                array_y_pred[
+                    iter_mode * batch_size : iter_mode * batch_size + len(X)
+                ] = y_pred.detach().numpy()
+                array_y_true[
+                    iter_mode * batch_size : iter_mode * batch_size + len(X)
+                ] = y.detach().numpy()
+                array_embedding[
+                    iter_mode * batch_size : iter_mode * batch_size + len(X)
+                ] = z.detach().numpy()
 
             # calculate the mean loss normalize
-            loss_total = loss_total / len(dataloader)
+            if regression:
+                loss_regression_total = loss_regression_total / len(dataloader)
+            else:
+                loss_vae_total = loss_vae_total / len(dataloader)
+                loss_reconstruction_total = loss_reconstruction_total / len(dataloader)
+                loss_kl_total = loss_kl_total / len(dataloader)
 
             # calculate rmse loss
-            loss_rmse_total = self.rmse(array_y_true, array_y_pred)
+            if regression:
+                loss_rmse_total = self.rmse(array_y_true, array_y_pred)
+            else:
+                loss_rmse_total = 0
 
             # print out
             if print_out:
-
-                # print mode
-                print(f"Mode: {kind_data}, Task: {task}")
-
                 # report the loss
-                if training_mode:
-                    kind = "Train"
-                    if ep is not None:
-                        print(f"Epoch {ep}")
+                if regression:
                     print(
-                        f"{kind} MAE: {loss_total:.4f} RMSE: {loss_rmse_total:.4f} | ",
-                        end="",
+                        f"Epoch {ep:<3} | {kind_data:<5} | Loss: {loss_regression_total:>8.4f} | RMSE: {loss_rmse_total:>8.4f}"
                     )
+                    if not training_mode:
+                        print()
                 else:
-                    kind = "Test"
-                    print(f"{kind} MAE: {loss_total:.4f} RMSE: {loss_rmse_total:.4f}")
-                    print()
+                    print(
+                        f"Epoch {ep:<3} | {kind_data} | Loss: {loss_vae_total:>8.4f} | Reconstruction: {loss_reconstruction_total:>8.4f} | KL: {loss_kl_total:>8.4f}"
+                    )
+                    if not training_mode:
+                        print()
 
-        if return_arrays:
-            return array_engines, array_y_pred, array_y_true, array_embedding
+        return (
+            array_engines,
+            array_y_pred,
+            array_y_true,
+            array_embedding,
+            loss_regression_total,
+            loss_rmse_total,
+            loss_vae_total,
+            loss_reconstruction_total,
+            loss_kl_total,
+        )
 
     def prepair_before_training(
         self,
@@ -236,7 +255,6 @@ class LifeLongLearningCMAPSS(Preprocessing):
         p_drop=0.1,
         n_layers=1,
         d_regressor=1,
-        d_reg_embedding=3,
         d_z=8,
         lr=0.001,
         epochs=20,
@@ -269,7 +287,6 @@ class LifeLongLearningCMAPSS(Preprocessing):
             d_ff=d_ff,
             p_drop=p_drop,
             n_layers=n_layers,
-            d_reg_embedding=d_reg_embedding,
             d_regressor=d_regressor,
             seq_length=window_size,
             d_z=d_z,
@@ -289,7 +306,6 @@ class LifeLongLearningCMAPSS(Preprocessing):
             p_drop=p_drop,
             n_layers=n_layers,
             d_regressor=d_regressor,
-            d_out_embedding=d_reg_embedding,
             lr=lr,
             d_z=d_z,
             epochs=epochs,
@@ -340,9 +356,9 @@ class LifeLongLearningCMAPSS(Preprocessing):
         p_drop=0.1,
         n_layers=1,
         d_regressor=1,
-        d_reg_embedding=3,
         d_z=8,
         lr=0.001,
+        lamda=-0.5,
         epochs=20,
     ):
         """
@@ -361,61 +377,98 @@ class LifeLongLearningCMAPSS(Preprocessing):
                 p_drop=p_drop,
                 n_layers=n_layers,
                 d_regressor=d_regressor,
-                d_reg_embedding=d_reg_embedding,
                 lr=lr,
                 epochs=epochs,
+                d_z=d_z,
             )
         )
 
         # loss and optimizer
-        loss = nn.L1Loss()
+        loss_MAE = nn.L1Loss()
         optimizer = torch.optim.Adam(params=model.parameters(), lr=lr)
+        # # training loop:
+        # print(f"Task: Regression")
 
-        # training loop:
         for ep in range(epochs):
 
             # training mode
             self.iteration_loop(
                 model=model,
                 dataloader=dataloader_train,
-                loss=loss,
+                loss=loss_MAE,
                 optimizer=optimizer,
                 ep=ep,
                 dictionary_model=dictionary_model,
+                lamda=lamda,
                 training_mode=True,
                 print_out=True,
-                return_arrays=True,
                 kind_data="train",
+                regression=True,
             )
 
             # eval mode
             self.iteration_loop(
                 model=model,
                 dataloader=dataloader_test,
-                loss=loss,
+                loss=loss_MAE,
                 optimizer=optimizer,
                 ep=ep,
                 dictionary_model=dictionary_model,
+                lamda=lamda,
                 training_mode=False,
                 print_out=True,
                 kind_data="test",
+                regression=True,
+            )
+
+        print(f"Task: Reconstruction")
+        for ep in range(epochs):
+
+            # training mode
+            self.iteration_loop(
+                model=model,
+                dataloader=dataloader_train,
+                loss=loss_MAE,
+                optimizer=optimizer,
+                ep=ep,
+                dictionary_model=dictionary_model,
+                lamda=lamda,
+                training_mode=True,
+                print_out=True,
+                kind_data="train",
+                regression=False,
+            )
+
+            # eval mode
+            self.iteration_loop(
+                model=model,
+                dataloader=dataloader_test,
+                loss=loss_MAE,
+                optimizer=optimizer,
+                ep=ep,
+                dictionary_model=dictionary_model,
+                lamda=lamda,
+                training_mode=False,
+                print_out=True,
+                kind_data="test",
+                regression=False,
             )
 
         # save the model
-        name_model = dictionary_model["name_model"]
-        state_dict = model.state_dict()
-        self.save_model(
-            path_model=name_model,
-            state_dict=state_dict,
-            dictionnary_model=dictionary_model,
-        )
+        # name_model = dictionary_model["name_model"]
+        # state_dict = model.state_dict()
+        # self.save_model(
+        #     path_model=name_model,
+        #     state_dict=state_dict,
+        #     dictionnary_model=dictionary_model,
+        # )
 
 
 if __name__ == "__main__":
     torch.manual_seed(1998)
 
     # hyperparameters
-    name_subset = "FD002"
+    name_subset = "FD001"
     window_size = 30
     hop_size = 1
     normalize_x = True
@@ -424,11 +477,11 @@ if __name__ == "__main__":
     num_heads = 2
     d_ff = 16
     p_drop = 0.1
-    d_reg_embedding = 2
     d_regressor = 1
     n_layers = 1
-    d_z = 8
+    d_z = 128
     lr = 0.001
+    lamda = -0.5
     epochs = 36
 
     lllc = LifeLongLearningCMAPSS(name_subset=name_subset)
@@ -440,10 +493,10 @@ if __name__ == "__main__":
         batch_size=batch_size,
         num_heads=num_heads,
         d_ff=d_ff,
-        d_reg_embedding=d_reg_embedding,
         p_drop=p_drop,
         n_layers=n_layers,
         lr=lr,
         d_z=d_z,
+        lamda=lamda,
         epochs=epochs,
     )

@@ -171,31 +171,31 @@ class EncoderLayer(nn.Module):
         return x
 
 
-class Regressor(nn.Module):
-    def __init__(self, d_encoder, d_reg_embedding, d_regressor):
-        super().__init__()
-        self.embedding_reg = nn.Linear(d_encoder, d_reg_embedding)
-        self.regressor = nn.Linear(d_reg_embedding, d_regressor)
+# class Regressor(nn.Module):
+#     def __init__(self, d_z, d_regressor):
+#         super().__init__()
+#         self.embedding_reg = nn.Linear(d_encoder, d_reg_embedding)
+#         self.regressor = nn.Linear(d_reg_embedding, d_regressor)
 
-    def embedding_regressor(self, x: torch.Tensor):
-        """
-        embedding for ploting, a layer before regressor
-        """
-        x = self.embedding_reg(x)
-        return x
+#     def embedding_regressor(self, x: torch.Tensor):
+#         """
+#         embedding for ploting, a layer before regressor
+#         """
+#         x = self.embedding_reg(x)
+#         return x
 
-    def forward(self, x: torch.Tensor):
-        x = self.embedding_regressor(x)
-        rul = self.regressor(x)
-        return rul.reshape(len(x))
+#     def forward(self, x: torch.Tensor):
+#         x = self.embedding_regressor(x)
+#         rul = self.regressor(x)
+#         return rul.reshape(len(x))
 
-    def return_embedding_regressor(self, x: torch.Tensor):
-        """
-        embedding output in no_grad mode
-        """
-        with torch.no_grad():
-            x = self.embedding_regressor(x)
-        return x
+#     def return_embedding_regressor(self, x: torch.Tensor):
+#         """
+#         embedding output in no_grad mode
+#         """
+#         with torch.no_grad():
+#             x = self.embedding_regressor(x)
+#         return x
 
 
 class Encoder(nn.Module):
@@ -281,7 +281,6 @@ class DecoderLayerVAE(nn.Module):
 class DecoderVAE(nn.Module):
     def __init__(
         self,
-        d_z,
         d_model,
         num_heads,
         d_ff,
@@ -319,12 +318,12 @@ class TransformerVAE(nn.Module):
         d_ff,
         p_drop,
         n_layers,
-        d_reg_embedding,
         d_regressor,
         d_z,
     ):
         super().__init__()
         d_encoder = d_model * seq_length
+
         self.encoder = Encoder(
             seq_length=seq_length,
             d_model=d_model,
@@ -333,11 +332,9 @@ class TransformerVAE(nn.Module):
             p_drop=p_drop,
             n_layers=n_layers,
         )
-        self.regressor = Regressor(
-            d_encoder=d_encoder,
-            d_reg_embedding=d_reg_embedding,
-            d_regressor=d_regressor,
-        )
+
+        self.regressor = nn.Linear(d_z, d_regressor)
+
         self.seq_length = seq_length
         self.d_model = d_model
         self.latent_space = LatentSpace(d_encoder=d_encoder, d_z=d_z)
@@ -348,21 +345,26 @@ class TransformerVAE(nn.Module):
             d_ff=d_ff,
             p_drop=p_drop,
             n_layers=n_layers,
-            d_z=d_z,
         )
 
     def forward(self, x: torch.Tensor):
+        # encode the input
         x = self.encoder(x)
-        z, mean, log_var = self.latent_space(x)
-        z = self.fc_z(z)
-        z = z.view(z.shape[0], -1, self.d_model)
-        x_ = self.decoder(z)
-        return x_, mean, log_var
 
-    def forward_regressor(self, x: torch.Tensor):
-        x = self.encoder(x)
-        rul = self.regressor(x)
-        return rul
+        # get the latent space z, mean and log_var
+        z, mean, log_var = self.latent_space(x)
+
+        # regressor
+        rul = self.regressor(z)
+
+        # reshape z to the decoder
+        z_reshape = self.fc_z(z)
+        z_reshape = z_reshape.view(z_reshape.shape[0], -1, self.d_model)
+
+        # reconstruct the x_
+        x_ = self.decoder(z_reshape)
+
+        return x_, rul.reshape(len(rul)), z, mean, log_var
 
 
 class DecoderLayer(nn.Module):
@@ -623,57 +625,56 @@ if __name__ == "__main__":
     # out = pe(X)
     # print("out shape:", out.shape)
 
-    # vae = TransformerVAE(
-    #     seq_length=seq_len,
-    #     d_model=embedding,
-    #     num_heads=num_heads,
-    #     d_ff=d_ff,
-    #     p_drop=p_drop,
-    #     n_layers=n_layers,
-    #     d_reg_embedding=d_out_embedding,
-    #     d_regressor=d_regressor,
-    #     d_z=d_z,
-    # )
-    # out = vae(X)
-    # for i in out:
-    #     print("out shape:", i.shape)
-
-    sorce_vocab_size = 100
-    target_vocab_size = 4
-    transfomer_translator = TransformerTranslator(
-        sorce_vocab_size=sorce_vocab_size,
-        target_vocab_size=target_vocab_size,
+    vae = TransformerVAE(
+        seq_length=seq_len,
         d_model=embedding,
         num_heads=num_heads,
         d_ff=d_ff,
         p_drop=p_drop,
-        num_layers=n_layers,
-        seq_length=seq_len,
+        n_layers=n_layers,
+        d_regressor=d_regressor,
+        d_z=d_z,
     )
-    src = torch.randint(2, sorce_vocab_size, (batch_size, seq_len))
-    tgt = torch.randint(1, target_vocab_size, (batch_size, seq_len))
-    # src_mask, tgt_mask = transfomer_translator.generate_mask(src, tgt)
-    # print("src_mask shape:", src_mask.shape)
-    # print("tgt_mask shape:", tgt_mask.shape)
+    out = vae(X)
+    for i in out:
+        print("out shape:", i.shape)
 
-    out = transfomer_translator(src, tgt)
-    print("out shape:", out.shape)
+    # sorce_vocab_size = 100
+    # target_vocab_size = 4
+    # transfomer_translator = TransformerTranslator(
+    #     sorce_vocab_size=sorce_vocab_size,
+    #     target_vocab_size=target_vocab_size,
+    #     d_model=embedding,
+    #     num_heads=num_heads,
+    #     d_ff=d_ff,
+    #     p_drop=p_drop,
+    #     num_layers=n_layers,
+    #     seq_length=seq_len,
+    # )
+    # src = torch.randint(2, sorce_vocab_size, (batch_size, seq_len))
+    # tgt = torch.randint(1, target_vocab_size, (batch_size, seq_len))
+    # # src_mask, tgt_mask = transfomer_translator.generate_mask(src, tgt)
+    # # print("src_mask shape:", src_mask.shape)
+    # # print("tgt_mask shape:", tgt_mask.shape)
 
-    # batch size = 2, sequence length = 5
-    src = torch.tensor(
-        [
-            [5, 7, 9, 4],  # padded source sentence 1
-            [8, 3, 1, 0],  # padded source sentence 2
-        ]
-    )
+    # out = transfomer_translator(src, tgt)
+    # print("out shape:", out.shape)
 
-    # Put model in eval mode for inference
-    transfomer_translator.eval()
+    # # batch size = 2, sequence length = 5
+    # src = torch.tensor(
+    #     [
+    #         [5, 7, 9, 4],  # padded source sentence 1
+    #         [8, 3, 1, 0],  # padded source sentence 2
+    #     ]
+    # )
 
-    # Generate output sequences (batch size 2)
-    generated_sequences = transfomer_translator.generate(
-        src, max_len=10, sos_token=1, eos_token=2
-    )
+    # # Put model in eval mode for inference
+    # transfomer_translator.eval()
 
-    print("generated_sequences shape:", generated_sequences.shape)
-    print(generated_sequences)
+    # # Generate output sequences (batch size 2)
+    # generated_sequences = transfomer_translator.generate(
+    #     src, max_len=10, sos_token=1, eos_token=2
+    # )
+
+    # print("generated_sequences shape:", generated_sequences.shape)
+    # print(generated_sequences)
