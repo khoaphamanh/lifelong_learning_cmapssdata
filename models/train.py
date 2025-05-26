@@ -561,8 +561,10 @@ class LifeLongLearningCMAPSS(Preprocessing):
                 y=list_loss_train,
                 mode="lines+markers",
                 name="Train",
-                marker=dict(symbol=self.markers[0]),
-                showlegend=False,
+                legendgroup="Train",
+                line=dict(color="blue"),
+                marker=dict(symbol=self.markers[0], color="blue"),
+                showlegend=True if col == 1 and row == 1 else False,
             ),
             row=row,
             col=col,
@@ -575,8 +577,10 @@ class LifeLongLearningCMAPSS(Preprocessing):
                 y=list_loss_test,
                 mode="lines+markers",
                 name="Test",
-                marker=dict(symbol=self.markers[1]),
-                showlegend=False,
+                legendgroup="Test",
+                line=dict(color="red"),
+                marker=dict(symbol=self.markers[0], color="red"),
+                showlegend=True if col == 1 and row == 1 else False,
             ),
             row=row,
             col=col,
@@ -607,9 +611,10 @@ class LifeLongLearningCMAPSS(Preprocessing):
             subplot_titles=[
                 "Loss MAE",
                 "Loss RMSE",
-                "Loss VAE",
+                "",
                 "Loss Reconstruction",
                 "Loss KL",
+                "Loss VAE",
             ],
         )
 
@@ -653,28 +658,6 @@ class LifeLongLearningCMAPSS(Preprocessing):
             col=3,
         )
 
-        # Manually add two separate legend entries (for Train and Test)
-        fig.add_trace(
-            go.Scatter(
-                x=[None],
-                y=[None],
-                mode="markers",
-                name="Train",
-                marker=dict(symbol=self.markers[0]),
-                showlegend=True,
-            )
-        )
-        fig.add_trace(
-            go.Scatter(
-                x=[None],
-                y=[None],
-                mode="markers",
-                name="Test",
-                marker=dict(symbol=self.markers[1]),
-                showlegend=True,
-            )
-        )
-
         # Update layout
         fig.update_layout(
             title_text="Loss Train and Test",
@@ -708,7 +691,7 @@ if __name__ == "__main__":
     d_z = 2
     lr = 0.001
     lamda = -0.5
-    epochs = 5
+    epochs = 50
 
     lllc = LifeLongLearningCMAPSS(name_subset=name_subset)
     lllc.regression(
