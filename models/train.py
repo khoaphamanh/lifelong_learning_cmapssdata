@@ -145,11 +145,12 @@ class LifeLongLearningCMAPSS(Preprocessing):
             # saved array
             d_z = dictionary_model["d_z"]
             batch_size = dictionary_model["batch_size"]
+            ep = 0 if ep is None else ep
             n_instances = dictionary_model[f"n_instances_{kind_data}"]
             array_engines = np.empty(shape=(n_instances))
             array_y_true = np.empty(shape=(n_instances))
             array_y_pred = np.empty(shape=(n_instances))
-            array_embedding = np.empty(shape=(n_instances, d_z))
+            array_z = np.empty(shape=(n_instances, d_z))
 
             for iter_mode, (X, y) in enumerate(dataloader):
 
@@ -197,23 +198,20 @@ class LifeLongLearningCMAPSS(Preprocessing):
                 array_y_true[
                     iter_mode * batch_size : iter_mode * batch_size + len(X)
                 ] = y.detach().numpy()
-                array_embedding[
-                    iter_mode * batch_size : iter_mode * batch_size + len(X)
-                ] = z.detach().numpy()
+                array_z[iter_mode * batch_size : iter_mode * batch_size + len(X)] = (
+                    z.detach().numpy()
+                )
 
             # calculate the mean loss normalize
             if regression:
                 loss_regression_total = loss_regression_total / len(dataloader)
+                loss_rmse_total = self.rmse(array_y_true, array_y_pred)
             else:
                 loss_vae_total = loss_vae_total / len(dataloader)
                 loss_reconstruction_total = loss_reconstruction_total / len(dataloader)
                 loss_kl_total = loss_kl_total / len(dataloader)
-
-            # calculate rmse loss
-            if regression:
+                loss_regression_total = np.abs(array_y_pred - array_y_true).mean()
                 loss_rmse_total = self.rmse(array_y_true, array_y_pred)
-            else:
-                loss_rmse_total = 0
 
             # print out
             if print_out:
@@ -228,6 +226,9 @@ class LifeLongLearningCMAPSS(Preprocessing):
                     print(
                         f"Epoch {ep:<3} | {kind_data} | Loss: {loss_vae_total:>8.4f} | Reconstruction: {loss_reconstruction_total:>8.4f} | KL: {loss_kl_total:>8.4f}"
                     )
+                    print(
+                        f"Epoch {ep:<3} | {kind_data:<5} | Loss: {loss_regression_total:>8.4f} | RMSE: {loss_rmse_total:>8.4f}"
+                    )
                     if not training_mode:
                         print()
 
@@ -235,7 +236,7 @@ class LifeLongLearningCMAPSS(Preprocessing):
             array_engines,
             array_y_pred,
             array_y_true,
-            array_embedding,
+            array_z,
             loss_regression_total,
             loss_rmse_total,
             loss_vae_total,
@@ -386,13 +387,40 @@ class LifeLongLearningCMAPSS(Preprocessing):
         # loss and optimizer
         loss_MAE = nn.L1Loss()
         optimizer = torch.optim.Adam(params=model.parameters(), lr=lr)
-        # # training loop:
-        # print(f"Task: Regression")
+        # training loop:
+        print(f"Task: Regression")
+
+        # init the saved lists
+        # lists loss regression
+        list_loss_regression_train = []
+        list_loss_rmse_train = []
+
+        list_loss_regression_test = []
+        list_loss_rmse_test = []
+
+        # lists loss vae
+        list_loss_vae_train = []
+        list_loss_reconstruction_train = []
+        list_loss_kl_train = []
+
+        list_loss_vae_test = []
+        list_loss_reconstruction_test = []
+        list_loss_kl_test = []
 
         for ep in range(epochs):
 
             # training mode
-            self.iteration_loop(
+            (
+                array_engines_train_regression,
+                array_y_pred_train_regression,
+                array_y_true_train_regression,
+                array_z_train_regression,
+                loss_regression_total_train_regression,
+                loss_rmse_total_train_regression,
+                _,
+                _,
+                _,
+            ) = self.iteration_loop(
                 model=model,
                 dataloader=dataloader_train,
                 loss=loss_MAE,
@@ -407,7 +435,17 @@ class LifeLongLearningCMAPSS(Preprocessing):
             )
 
             # eval mode
-            self.iteration_loop(
+            (
+                array_engines_test_regression,
+                array_y_pred_test_regression,
+                array_y_true_test_regression,
+                array_z_test_regression,
+                loss_regression_total_test_regression,
+                loss_rmse_total_test_regression,
+                _,
+                _,
+                _,
+            ) = self.iteration_loop(
                 model=model,
                 dataloader=dataloader_test,
                 loss=loss_MAE,
@@ -420,12 +458,28 @@ class LifeLongLearningCMAPSS(Preprocessing):
                 kind_data="test",
                 regression=True,
             )
+
+            # append the loss to the lists
+            list_loss_regression_train.append(loss_regression_total_train_regression)
+            list_loss_rmse_train.append(loss_rmse_total_train_regression)
+            list_loss_regression_test.append(loss_regression_total_test_regression)
+            list_loss_rmse_test.append(loss_rmse_total_test_regression)
 
         print(f"Task: Reconstruction")
         for ep in range(epochs):
 
             # training mode
-            self.iteration_loop(
+            (
+                array_engines_train_vae,
+                array_y_pred_train_vae,
+                array_y_true_train_vae,
+                array_z_train_vae,
+                _,
+                _,
+                loss_vae_total_train_vae,
+                loss_reconstruction_total_train_vae,
+                loss_kl_total_train_vae,
+            ) = self.iteration_loop(
                 model=model,
                 dataloader=dataloader_train,
                 loss=loss_MAE,
@@ -440,7 +494,17 @@ class LifeLongLearningCMAPSS(Preprocessing):
             )
 
             # eval mode
-            self.iteration_loop(
+            (
+                array_engines_test_vae,
+                array_y_pred_test_vae,
+                array_y_true_test_vae,
+                array_z_test_vae,
+                _,
+                _,
+                loss_vae_total_test_vae,
+                loss_reconstruction_total_test_vae,
+                loss_kl_total_test_vae,
+            ) = self.iteration_loop(
                 model=model,
                 dataloader=dataloader_test,
                 loss=loss_MAE,
@@ -454,14 +518,176 @@ class LifeLongLearningCMAPSS(Preprocessing):
                 regression=False,
             )
 
+            # append the loss to the lists
+            list_loss_vae_train.append(loss_vae_total_train_vae)
+            list_loss_reconstruction_train.append(loss_reconstruction_total_train_vae)
+            list_loss_kl_train.append(loss_kl_total_train_vae)
+            list_loss_vae_test.append(loss_vae_total_test_vae)
+            list_loss_reconstruction_test.append(loss_reconstruction_total_test_vae)
+            list_loss_kl_test.append(loss_kl_total_test_vae)
+
         # save the model
-        # name_model = dictionary_model["name_model"]
-        # state_dict = model.state_dict()
-        # self.save_model(
-        #     path_model=name_model,
-        #     state_dict=state_dict,
-        #     dictionnary_model=dictionary_model,
-        # )
+        name_model = dictionary_model["name_model"]
+        state_dict = model.state_dict()
+        self.save_model(
+            path_model=name_model,
+            state_dict=state_dict,
+            dictionnary_model=dictionary_model,
+        )
+
+        self.plot_loss_train_test(
+            list_loss_regression_train=list_loss_regression_train,
+            list_loss_regression_test=list_loss_regression_test,
+            list_loss_rmse_train=list_loss_rmse_train,
+            list_loss_rmse_test=list_loss_rmse_test,
+            list_loss_vae_train=list_loss_vae_train,
+            list_loss_vae_test=list_loss_vae_test,
+            list_loss_reconstruction_train=list_loss_reconstruction_train,
+            list_loss_reconstruction_test=list_loss_reconstruction_test,
+            list_loss_kl_train=list_loss_kl_train,
+            list_loss_kl_test=list_loss_kl_test,
+        )
+
+    def plot_loss_train_test_single_trace(
+        self, fig, list_loss_train, list_loss_test, row, col
+    ):
+        """
+        Plot the loss train and test in single trace for a specific subplot (row, col).
+        """
+        # Plot Train Loss
+        fig.add_trace(
+            go.Scatter(
+                x=np.arange(len(list_loss_train)),
+                y=list_loss_train,
+                mode="lines+markers",
+                name="Train",
+                marker=dict(symbol=self.markers[0]),
+                showlegend=False,
+            ),
+            row=row,
+            col=col,
+        )
+
+        # Plot Test Loss
+        fig.add_trace(
+            go.Scatter(
+                x=np.arange(len(list_loss_test)),
+                y=list_loss_test,
+                mode="lines+markers",
+                name="Test",
+                marker=dict(symbol=self.markers[1]),
+                showlegend=False,
+            ),
+            row=row,
+            col=col,
+        )
+
+        return fig
+
+    def plot_loss_train_test(
+        self,
+        list_loss_regression_train,
+        list_loss_regression_test,
+        list_loss_rmse_train,
+        list_loss_rmse_test,
+        list_loss_vae_train,
+        list_loss_vae_test,
+        list_loss_reconstruction_train,
+        list_loss_reconstruction_test,
+        list_loss_kl_train,
+        list_loss_kl_test,
+    ):
+        """
+        plot the loss train and test
+        """
+        # create subplots
+        fig = make_subplots(
+            rows=2,
+            cols=3,
+            subplot_titles=[
+                "Loss MAE",
+                "Loss RMSE",
+                "Loss VAE",
+                "Loss Reconstruction",
+                "Loss KL",
+            ],
+        )
+
+        # plot regression loss
+        fig = self.plot_loss_train_test_single_trace(
+            fig,
+            list_loss_regression_train,
+            list_loss_regression_test,
+            row=1,
+            col=1,
+        )
+        fig = self.plot_loss_train_test_single_trace(
+            fig,
+            list_loss_rmse_train,
+            list_loss_rmse_test,
+            row=1,
+            col=2,
+        )
+
+        # plot vae loss
+        fig = self.plot_loss_train_test_single_trace(
+            fig,
+            list_loss_reconstruction_train,
+            list_loss_reconstruction_test,
+            row=2,
+            col=1,
+        )
+        fig = self.plot_loss_train_test_single_trace(
+            fig,
+            list_loss_kl_train,
+            list_loss_kl_test,
+            row=2,
+            col=2,
+        )
+
+        fig = self.plot_loss_train_test_single_trace(
+            fig,
+            list_loss_vae_train,
+            list_loss_vae_test,
+            row=2,
+            col=3,
+        )
+
+        # Manually add two separate legend entries (for Train and Test)
+        fig.add_trace(
+            go.Scatter(
+                x=[None],
+                y=[None],
+                mode="markers",
+                name="Train",
+                marker=dict(symbol=self.markers[0]),
+                showlegend=True,
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=[None],
+                y=[None],
+                mode="markers",
+                name="Test",
+                marker=dict(symbol=self.markers[1]),
+                showlegend=True,
+            )
+        )
+
+        # Update layout
+        fig.update_layout(
+            title_text="Loss Train and Test",
+            height=800,
+            showlegend=True,  # Ensure legend is shown
+        )
+        fig.update_xaxes(title_text="Epochs")
+        fig.update_yaxes(title_text="Loss")
+        fig.update_xaxes(title_text="Epochs")
+        fig.update_yaxes(title_text="Loss")
+
+        # show the figure
+        fig.show()
 
 
 if __name__ == "__main__":
@@ -479,10 +705,10 @@ if __name__ == "__main__":
     p_drop = 0.1
     d_regressor = 1
     n_layers = 1
-    d_z = 128
+    d_z = 2
     lr = 0.001
     lamda = -0.5
-    epochs = 36
+    epochs = 5
 
     lllc = LifeLongLearningCMAPSS(name_subset=name_subset)
     lllc.regression(
