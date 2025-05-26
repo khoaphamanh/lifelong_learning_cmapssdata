@@ -250,7 +250,13 @@ class LatentSpace(nn.Module):
         # reparameterization trick
         std = torch.exp(0.5 * log_var)
         eps = torch.randn_like(std)
-        z = mean + eps * std
+
+        # non-deterministic sampling for training
+        if self.training:
+            z = mean + eps * std
+        # deterministic sampling for inference
+        else:
+            z = mean
 
         return z, mean, log_var
 
