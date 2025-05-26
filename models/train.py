@@ -465,6 +465,18 @@ class LifeLongLearningCMAPSS(Preprocessing):
             list_loss_regression_test.append(loss_regression_total_test_regression)
             list_loss_rmse_test.append(loss_rmse_total_test_regression)
 
+        self.plot_z_train_test(
+            d_z=d_z,
+            array_engines_train=array_engines_train_regression,
+            array_y_pred_train=array_y_pred_train_regression,
+            array_y_true_train=array_y_true_train_regression,
+            array_z_train=array_z_train_regression,
+            array_engines_test=array_engines_test_regression,
+            array_y_pred_test=array_y_pred_test_regression,
+            array_y_true_test=array_y_true_test_regression,
+            array_z_test=array_z_test_regression,
+        )
+
         print(f"Task: Reconstruction")
         for ep in range(epochs):
 
@@ -526,6 +538,17 @@ class LifeLongLearningCMAPSS(Preprocessing):
             list_loss_reconstruction_test.append(loss_reconstruction_total_test_vae)
             list_loss_kl_test.append(loss_kl_total_test_vae)
 
+        self.plot_z_train_test(
+            d_z=d_z,
+            array_engines_train=array_engines_train_vae,
+            array_y_pred_train=array_y_pred_train_vae,
+            array_y_true_train=array_y_true_train_vae,
+            array_z_train=array_z_train_vae,
+            array_engines_test=array_engines_test_vae,
+            array_y_pred_test=array_y_pred_test_vae,
+            array_y_true_test=array_y_true_test_vae,
+            array_z_test=array_z_test_vae,
+        )
         # save the model
         name_model = dictionary_model["name_model"]
         state_dict = model.state_dict()
@@ -672,6 +695,132 @@ class LifeLongLearningCMAPSS(Preprocessing):
         # show the figure
         fig.show()
 
+    def plot_z_train_test_single_trace(
+        self, fig, d_z, array_engines, array_y_pred, array_y_true, array_z, row, col
+    ):
+        """
+        Plot the z latent space for train and test in single trace.
+        """
+        # engines
+        engines = np.unique(array_engines)
+
+        # plot all engines in the same fig trace
+        for eng in engines:
+            # indices of each engine
+            indices_engines = np.where(array_engines == eng)[0]
+
+            # indexing
+            array_engines_eng = array_engines[indices_engines]
+            array_y_pred_eng = np.round(array_y_pred[indices_engines])
+            array_y_true_eng = np.round(array_y_true[indices_engines])
+            array_z_eng = array_z[indices_engines]
+
+            # create the scatter plot
+            mode = "markers"
+            colorscale = "Viridis"
+            line = dict(color="black")
+            customdata = np.stack(
+                [array_engines_eng, array_y_true_eng, array_y_pred_eng], axis=-1
+            )
+            kind_data = "Train" if row == 1 else "Test"
+            name = f"{kind_data} Engine {int(eng)}"
+            x = array_z_eng[:, 0]
+            y = array_z_eng[:, 1]
+            z = array_z_eng[:, 2] if d_z == 3 else None
+
+            # Add to fig trace
+            if d_z == 3:
+                fig.add_trace(
+                    go.Scatter3d(
+                        x=x,
+                        y=y,
+                        z=z,
+                        mode=mode,
+                        marker=dict(
+                            size=5,
+                            color=array_y_pred_eng,
+                            colorscale=colorscale,
+                            symbol=self.markers[int(eng % len(self.markers))],
+                            # colorbar=dict(title="RUL Pred"),
+                        ),
+                        customdata=customdata,
+                        line=line,
+                        name=name,
+                        hovertemplate="Engine: %{customdata[0]}<br>dim1: %{x}<br>dim2: %{y}<br>dim3: %{z}<br>rul_true: %{customdata[1]}<br>rul_pred: %{customdata[2]}<extra></extra>",
+                    ),
+                    row=row,
+                    col=col,
+                )
+            elif d_z == 2:
+                fig.add_trace(
+                    go.Scatter(
+                        x=x,
+                        y=y,
+                        mode=mode,
+                        marker=dict(
+                            size=5,
+                            color=array_y_pred_eng,
+                            colorscale=colorscale,
+                            symbol=self.markers[int(eng % len(self.markers))],
+                            # colorbar=dict(title="RUL Pred"),
+                        ),
+                        customdata=customdata,
+                        line=line,
+                        name=name,
+                        hovertemplate="Engine: %{customdata[0]}<br>dim1: %{x}<br>dim2: %{y}<br>rul_true: %{customdata[1]}<br>rul_pred: %{customdata[2]}<extra></extra>",
+                    ),
+                    row=row,
+                    col=col,
+                )
+
+    def plot_z_train_test(
+        self,
+        d_z,
+        array_engines_train,
+        array_y_pred_train,
+        array_y_true_train,
+        array_z_train,
+        array_engines_test,
+        array_y_pred_test,
+        array_y_true_test,
+        array_z_test,
+    ):
+        """
+        plot the z latent space for train and test
+        """
+        # create subplots
+        scatter = "scatter" if d_z == 2 else "scatter3d"
+        fig = make_subplots(
+            rows=2,
+            cols=1,
+            specs=[[{"type": scatter}], [{"type": scatter}]],
+            subplot_titles=("Train z", "Test z"),
+        )
+
+        # add trace
+        self.plot_z_train_test_single_trace(
+            fig=fig,
+            d_z=d_z,
+            array_engines=array_engines_train,
+            array_y_pred=array_y_pred_train,
+            array_y_true=array_y_true_train,
+            array_z=array_z_train,
+            row=1,
+            col=1,
+        )
+        self.plot_z_train_test_single_trace(
+            fig=fig,
+            d_z=d_z,
+            array_engines=array_engines_test,
+            array_y_pred=array_y_pred_test,
+            array_y_true=array_y_true_test,
+            array_z=array_z_test,
+            row=2,
+            col=1,
+        )
+
+        fig.show()
+
 
 if __name__ == "__main__":
     torch.manual_seed(1998)
@@ -691,7 +840,7 @@ if __name__ == "__main__":
     d_z = 2
     lr = 0.001
     lamda = -0.5
-    epochs = 50
+    epochs = 5
 
     lllc = LifeLongLearningCMAPSS(name_subset=name_subset)
     lllc.regression(
