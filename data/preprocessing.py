@@ -93,10 +93,12 @@ class Preprocessing:
         column_constant_dict = {
             "FD001": self.operational_setting_columns
             + ["5", "9", "10", "14", "20", "22", "23"],
-            "FD002": self.operational_setting_columns + ["17", "23"],
+            "FD002": self.operational_setting_columns
+            + ["5", "9", "10", "14", "20", "22", "23"],  # ["17", "23"],
             "FD003": self.operational_setting_columns
             + ["5", "9", "10", "14", "20", "22", "23"],
-            "FD004": self.operational_setting_columns + ["17", "23"],
+            "FD004": self.operational_setting_columns
+            + ["5", "9", "10", "14", "20", "22", "23"],  # ["17", "23"],
         }
 
         return column_constant_dict
