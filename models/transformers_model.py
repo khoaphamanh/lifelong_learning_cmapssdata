@@ -323,26 +323,38 @@ class TransformerVAE(nn.Module):
         num_heads,
         d_ff,
         p_drop,
-        n_layers,
+        n_layers_encoder,
+        n_layers_decoder,
         d_regressor,
         d_z,
+        embedding_extended=None,
     ):
         super().__init__()
-        d_encoder = d_model * seq_length
 
+        self.embedding_extended = (
+            nn.Identity()
+            if embedding_extended in [None, d_model]
+            else nn.Linear(d_model, embedding_extended)
+        )
+        d_model_origin = d_model
+        d_model = (
+            embedding_extended if embedding_extended not in [None, d_model] else d_model
+        )
         self.encoder = Encoder(
             seq_length=seq_length,
             d_model=d_model,
             num_heads=num_heads,
             d_ff=d_ff,
             p_drop=p_drop,
-            n_layers=n_layers,
+            n_layers=n_layers_encoder,
         )
 
         self.regressor = nn.Linear(d_z, d_regressor)
 
         self.seq_length = seq_length
         self.d_model = d_model
+
+        d_encoder = d_model * seq_length
         self.latent_space = LatentSpace(d_encoder=d_encoder, d_z=d_z)
         self.fc_z = nn.Linear(d_z, d_model * seq_length)
         self.decoder = DecoderVAE(
@@ -350,10 +362,19 @@ class TransformerVAE(nn.Module):
             num_heads=num_heads,
             d_ff=d_ff,
             p_drop=p_drop,
-            n_layers=n_layers,
+            n_layers=n_layers_decoder,
+        )
+        self.linear_decoder = (
+            nn.Identity()
+            if embedding_extended in [None, d_model_origin]
+            else nn.Linear(d_model, d_model_origin)
         )
 
     def forward(self, x: torch.Tensor):
+
+        # embedding extended
+        x = self.embedding_extended(x)
+
         # encode the input
         x = self.encoder(x)
 
@@ -370,7 +391,17 @@ class TransformerVAE(nn.Module):
         # reconstruct the x_
         x_ = self.decoder(z_reshape)
 
+        # reshape x_ to the original shape
+        x_ = self.linear_decoder(x_)
+
         return x_, rul.reshape(len(rul)), z, mean, log_var
+
+
+"""
+##################################################################################################################################################################
+THIS CODE IS FOR THE TRANSFORMER TRANSLATOR 
+##################################################################################################################################################################
+"""
 
 
 class DecoderLayer(nn.Module):
@@ -579,11 +610,11 @@ class TransformerTranslator(nn.Module):
                 )
 
             output = self.fc(decoder_output)  # [batch, seq_len, vocab_size]
-            print("output:", output)
+            # print("output:", output)
             next_token_logits = output[:, -1, :]  # take logits for last token
-            print("next_token_logits:", next_token_logits)
+            # print("next_token_logits:", next_token_logits)
             next_token = next_token_logits.argmax(dim=-1, keepdim=True)
-            print("next_token:", next_token)
+            # print("next_token:", next_token)
 
             tgt = torch.cat([tgt, next_token], dim=1)
 
@@ -599,7 +630,9 @@ if __name__ == "__main__":
     seq_len = 10
     embedding = 14
     num_heads = 2
-    n_layers = 2
+    n_layers_encoder = 2
+    n_layers_decoder = 2
+    embedding_extended = 24
     d_ff = 8
     p_drop = 0.1
     d_out_embedding = 3
@@ -637,13 +670,22 @@ if __name__ == "__main__":
         num_heads=num_heads,
         d_ff=d_ff,
         p_drop=p_drop,
-        n_layers=n_layers,
+        n_layers_encoder=n_layers_encoder,
+        n_layers_decoder=n_layers_decoder,
+        embedding_extended=embedding_extended,
         d_regressor=d_regressor,
         d_z=d_z,
     )
+    summary(vae, input_size=(batch_size, seq_len, embedding))
     out = vae(X)
     for i in out:
         print("out shape:", i.shape)
+
+    """
+    ##################################################################################################################################################################
+    THIS CODE IS FOR THE TRANSFORMER TRANSLATOR 
+    ##################################################################################################################################################################
+    """
 
     # sorce_vocab_size = 100
     # target_vocab_size = 4
@@ -659,9 +701,9 @@ if __name__ == "__main__":
     # )
     # src = torch.randint(2, sorce_vocab_size, (batch_size, seq_len))
     # tgt = torch.randint(1, target_vocab_size, (batch_size, seq_len))
-    # # src_mask, tgt_mask = transfomer_translator.generate_mask(src, tgt)
-    # # print("src_mask shape:", src_mask.shape)
-    # # print("tgt_mask shape:", tgt_mask.shape)
+    # src_mask, tgt_mask = transfomer_translator.generate_mask(src, tgt)
+    # print("src_mask shape:", src_mask.shape)
+    # print("tgt_mask shape:", tgt_mask.shape)
 
     # out = transfomer_translator(src, tgt)
     # print("out shape:", out.shape)
