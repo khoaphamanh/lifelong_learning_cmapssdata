@@ -561,16 +561,16 @@ if __name__ == "__main__":
     normalize_y = False
     batch_size = 256
     num_heads = 2
-    d_ff = 64
+    d_ff = 16
     p_drop = 0.1
     d_regressor = 1
     n_layers_encoder = 1
     n_layers_decoder = 1
     embeding_extended = None
-    d_z = 32
+    d_z = 2
     lr = 0.1
-    lamda_vae = 50
-    lamda_combine = 0.001
+    lamda_vae = 2
+    lamda_combine = 1
     epochs = 50
 
     lllc = LifeLongLearningCMAPSS(name_subset=name_subset)

@@ -58,6 +58,8 @@ class PlotPlotly:
 
     def plot_loss_train_test(
         self,
+        list_loss_combined_train,
+        list_loss_combined_test,
         list_loss_regression_train,
         list_loss_regression_test,
         list_loss_rmse_train,
@@ -77,9 +79,9 @@ class PlotPlotly:
             rows=2,
             cols=3,
             subplot_titles=[
+                "Loss Combined",
                 "Loss MAE",
                 "Loss RMSE",
-                "",
                 "Loss Reconstruction",
                 "Loss KL",
                 "Loss VAE",
@@ -89,17 +91,24 @@ class PlotPlotly:
         # plot regression loss
         fig = self.plot_loss_train_test_single_trace(
             fig,
+            list_loss_combined_train,
+            list_loss_combined_test,
+            row=1,
+            col=1,
+        )
+        fig = self.plot_loss_train_test_single_trace(
+            fig,
             list_loss_regression_train,
             list_loss_regression_test,
             row=1,
-            col=1,
+            col=2,
         )
         fig = self.plot_loss_train_test_single_trace(
             fig,
             list_loss_rmse_train,
             list_loss_rmse_test,
             row=1,
-            col=2,
+            col=3,
         )
 
         # plot vae loss
@@ -148,6 +157,18 @@ class PlotPlotly:
         # engines
         engines = np.unique(array_engines)
 
+        # define the mode, colorscale position, lines based on d_z
+        mode = "markers"
+        colorscale = "Viridis"
+        line = dict(color="black")
+        x_colorbar = 1.15
+        y_colorbar = 0.5
+        len_colorbar = 1.05
+        thickness_colorbar = 15
+        titel_colorbar = "RUL"
+        cmin = 0
+        cmax = 125
+
         # plot all engines in the same fig trace
         for eng in engines:
             # indices of each engine
@@ -155,14 +176,11 @@ class PlotPlotly:
 
             # indexing
             array_engines_eng = array_engines[indices_engines]
-            array_y_pred_eng = np.round(array_y_pred[indices_engines])
-            array_y_true_eng = np.round(array_y_true[indices_engines])
+            array_y_pred_eng = array_y_pred[indices_engines]
+            array_y_true_eng = array_y_true[indices_engines]
             array_z_eng = array_z[indices_engines]
 
             # create the scatter plot
-            mode = "markers"
-            colorscale = "Viridis"
-            line = dict(color="black")
             customdata = np.stack(
                 [array_engines_eng, array_y_true_eng, array_y_pred_eng], axis=-1
             )
@@ -185,7 +203,15 @@ class PlotPlotly:
                             color=array_y_pred_eng,
                             colorscale=colorscale,
                             symbol=self.markers[int(eng % len(self.markers))],
-                            # colorbar=dict(title="RUL Pred"),
+                            cmin=cmin,
+                            cmax=cmax,
+                            colorbar=dict(
+                                title=titel_colorbar,
+                                x=x_colorbar,
+                                y=y_colorbar,
+                                len=len_colorbar,
+                                thickness=thickness_colorbar,
+                            ),
                         ),
                         customdata=customdata,
                         line=line,
@@ -206,7 +232,15 @@ class PlotPlotly:
                             color=array_y_pred_eng,
                             colorscale=colorscale,
                             symbol=self.markers[int(eng % len(self.markers))],
-                            # colorbar=dict(title="RUL Pred"),
+                            cmin=cmin,
+                            cmax=cmax,
+                            colorbar=dict(
+                                title=titel_colorbar,
+                                x=x_colorbar,
+                                y=y_colorbar,
+                                len=len_colorbar,
+                                thickness=thickness_colorbar,
+                            ),
                         ),
                         customdata=customdata,
                         line=line,
