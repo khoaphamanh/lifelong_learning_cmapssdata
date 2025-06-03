@@ -123,6 +123,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         training_mode=True,
         print_out=False,
         kind_data="train",
+        focus=None,
     ):
         """
         iteration loop in each epoch in training mode or evaluation mode
@@ -203,10 +204,17 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 """
 
                 # calculate loss combined
-                loss_this_batch = (
+                loss_vae_this_batch = 0 if focus == "reg" else loss_vae_this_batch
+                loss_regression_this_batch = (
+                    0 if focus == "vae" else loss_regression_this_batch
+                )
+
+                loss_combined_this_batch = (
                     lamda_combine * loss_regression_this_batch + loss_vae_this_batch
                 )
-                loss_combined_total = loss_combined_total + loss_this_batch.item()
+                loss_combined_total = (
+                    loss_combined_total + loss_combined_this_batch.item()
+                )
 
                 # train if in training mode:
                 if training_mode:
@@ -215,7 +223,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                     optimizer.zero_grad()
 
                     # backward
-                    loss_this_batch.backward()
+                    loss_combined_this_batch.backward()
 
                     # update weights
                     optimizer.step()
@@ -390,6 +398,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         lamda_vae=1,
         lamda_combine=1,
         epochs=20,
+        focus=None,
     ):
         """
         regression
@@ -465,6 +474,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 training_mode=True,
                 print_out=True,
                 kind_data="train",
+                focus=focus,
             )
 
             # eval mode
@@ -490,6 +500,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 training_mode=False,
                 print_out=True,
                 kind_data="test",
+                focus=focus,
             )
 
             # append the loss to the lists
@@ -561,17 +572,18 @@ if __name__ == "__main__":
     normalize_y = False
     batch_size = 256
     num_heads = 2
-    d_ff = 16
+    d_ff = 32
     p_drop = 0.1
     d_regressor = 1
-    n_layers_encoder = 1
-    n_layers_decoder = 1
-    embeding_extended = None
-    d_z = 2
-    lr = 0.1
+    n_layers_encoder = 2
+    n_layers_decoder = 2
+    embeding_extended = 32
+    d_z = 16
+    lr = 0.001
     lamda_vae = 2
     lamda_combine = 1
     epochs = 50
+    focus = "reg"  # "reg", "vae", or None
 
     lllc = LifeLongLearningCMAPSS(name_subset=name_subset)
     lllc.regression_and_reconstruct(
@@ -592,4 +604,5 @@ if __name__ == "__main__":
         lamda_vae=lamda_vae,
         lamda_combine=lamda_combine,
         epochs=epochs,
+        focus=focus,
     )
