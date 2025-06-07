@@ -176,6 +176,9 @@ class Preprocessing:
         y_train = {}
         X_test = {}
         y_test = {}
+        X_test_final = {}
+        y_test_final = {}
+
         n_windows_pro_train_engines = {}
         scaler_train = {}
         scaler_test = {}
@@ -203,6 +206,10 @@ class Preprocessing:
                 else:
                     X_test[name_subset] = []
                     y_test[name_subset] = []
+
+                    X_test_final[name_subset] = []
+                    y_test_final[name_subset] = []
+
                     scaler_test[name_subset] = []
 
                 # loop for each engine (fix cho nay voi index 0 la )
@@ -265,6 +272,10 @@ class Preprocessing:
                     else:
                         X_test[name_subset].append(windows)
                         y_test[name_subset].append(ruls)
+
+                        X_test_final[name_subset].append(windows[-1])
+                        y_test_final[name_subset].append(ruls[-1])
+
                         scaler_test[name_subset].append(scaler)
 
                 # concatnate for all engines in a same subset in train data
@@ -277,11 +288,16 @@ class Preprocessing:
                     X_test[name_subset] = np.vstack(X_test[name_subset])
                     y_test[name_subset] = np.concatenate(y_test[name_subset])
 
+                    X_test_final[name_subset] = np.array(X_test_final[name_subset])
+                    y_test_final[name_subset] = np.array(y_test_final[name_subset])
+
         return (
             X_train,
             X_test,
             y_train,
             y_test,
+            X_test_final,
+            y_test_final,
             n_windows_pro_train_engines,
             scaler_train,
             scaler_test,
@@ -304,6 +320,8 @@ class Preprocessing:
             X_test,
             y_train,
             y_test,
+            X_test_final,
+            y_test_final,
             n_windows_pro_train_engines,
             scaler_train,
             scaler_test,
@@ -316,17 +334,23 @@ class Preprocessing:
 
         # indexing for subset
         X_train = torch.tensor(X_train[name_subset], dtype=torch.float32)
-        X_test = torch.tensor(X_test[name_subset], dtype=torch.float32)
         y_train = torch.tensor(y_train[name_subset], dtype=torch.float32)
+
+        X_test = torch.tensor(X_test[name_subset], dtype=torch.float32)
         y_test = torch.tensor(y_test[name_subset], dtype=torch.float32)
+
+        X_test_final = torch.tensor(X_test_final[name_subset], dtype=torch.float32)
+        y_test_final = torch.tensor(y_test_final[name_subset], dtype=torch.float32)
 
         # load to TensorDataset
         dataset_train = TensorDataset(X_train, y_train)
         dataset_test = TensorDataset(X_test, y_test)
+        dataset_test_final = TensorDataset(X_test_final, y_test_final)
 
         return (
             dataset_train,
             dataset_test,
+            dataset_test_final,
             n_windows_pro_train_engines,
             scaler_train,
             scaler_test,
@@ -408,23 +432,39 @@ if __name__ == "__main__":
         X_test,
         y_train,
         y_test,
+        X_test_final,
+        y_test_final,
         n_windows_pro_train_engines,
         scaler_train,
         scaler_test,
-    ) = preprocessing.windowing(normalize_x=True, normalize_y=True)
+    ) = preprocessing.windowing(normalize_x=True, normalize_y=False)
 
     for i, j in X_train.items():
         print(i, j.shape)
-        # print(j)
 
     for i, j in y_train.items():
         print(i, j.shape)
+    print()
 
-        # unique_rul, count_rul = np.unique(j, return_counts=True)
-        # print("unique_rul:", unique_rul)
-        # print("max unique_rul:", np.max(unique_rul))
-        # print("min unique_rul:", np.min(unique_rul))
-        # print("count_rul", count_rul)
+    for i, j in X_test.items():
+        print(i, j.shape)
+
+    for i, j in y_test.items():
+        print(i, j.shape)
+    print()
+
+    for i, j in X_test_final.items():
+        print(i, j.shape)
+
+    for i, j in y_test_final.items():
+        print(i, j.shape)
+    print()
+
+    # unique_rul, count_rul = np.unique(j, return_counts=True)
+    # print("unique_rul:", unique_rul)
+    # print("max unique_rul:", np.max(unique_rul))
+    # print("min unique_rul:", np.min(unique_rul))
+    # print("count_rul", count_rul)
 
     # for i, j in n_windows_pro_train_engines.items():
     #     print(i, sum(j))
@@ -446,9 +486,10 @@ if __name__ == "__main__":
     #     print(k)
     #     print(v)
     #     print(sum(v))
-    train_dataset, test_dataset, _, _, _ = preprocessing.load_data_tensor(
-        name_subset="FD001"
-    )
+
+    # train_dataset, test_dataset, _, _, _ = preprocessing.load_data_tensor(
+    #     name_subset="FD001"
+    # )
 
     end = default_timer()
     print(end - start)

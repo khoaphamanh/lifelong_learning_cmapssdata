@@ -43,6 +43,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         (
             dataset_train,
             dataset_test,
+            dataset_test_final,
             self.n_windows_pro_train_engines,
             self.scaler_train,
             self.scaler_test,
@@ -54,7 +55,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             normalize_y=normalize_y,
         )
 
-        return dataset_train, dataset_test
+        return dataset_train, dataset_test, dataset_test_final
 
     def load_model(
         self,
@@ -256,9 +257,9 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             if print_out:
                 # report the loss
                 print(
-                    f"Epoch {ep:<3} | {kind_data:<5} | Loss: {loss_combined_total:>8.4f} | MAE: {loss_regression_total:>8.4f} | RMSE: {loss_rmse_total:>8.4f} | VAE: {loss_vae_total:>8.4f} | Res: {loss_reconstruction_total:>8.4f} | KL: {loss_kl_total:>8.4f}"
+                    f"Epoch {ep:<3} | {kind_data:<10} | Loss: {loss_combined_total:>8.4f} | MAE: {loss_regression_total:>8.4f} | RMSE: {loss_rmse_total:>8.4f} | VAE: {loss_vae_total:>8.4f} | Res: {loss_reconstruction_total:>8.4f} | KL: {loss_kl_total:>8.4f}"
                 )
-                if not training_mode:
+                if kind_data == "test_final":
                     print()
 
         return (
@@ -297,7 +298,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         """
 
         # load dataset
-        dataset_train, dataset_test = self.load_data(
+        dataset_train, dataset_test, dataset_test_final = self.load_data(
             window_size=window_size,
             hop_size=hop_size,
             normalize_x=normalize_x,
@@ -310,6 +311,9 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         )
         dataloader_test = DataLoader(
             dataset=dataset_test, batch_size=batch_size, shuffle=True
+        )
+        dataloader_test_final = DataLoader(
+            dataset=dataset_test_final, batch_size=batch_size, shuffle=True
         )
 
         # load model transformer
@@ -350,8 +354,10 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         configurations_data = self.dictionary_hyperparameters(
             n_instances_train=len(dataset_train),
             n_instances_test=len(dataset_test),
+            n_instances_test_final=len(dataset_test_final),
             n_iterations_train=len(dataloader_train),
             n_iterations_test=len(dataloader_test),
+            n_iterations_test_final=len(dataloader_test_final),
         )
 
         # model configuration
@@ -377,7 +383,13 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             **configurations_data,
         }
 
-        return (dataloader_train, dataloader_test, model, dictionary_model)
+        return (
+            dataloader_train,
+            dataloader_test,
+            dataloader_test_final,
+            model,
+            dictionary_model,
+        )
 
     def regression_and_reconstruct(
         self,
@@ -404,24 +416,28 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         regression
         """
         # prepair before training
-        dataloader_train, dataloader_test, model, dictionary_model = (
-            self.prepair_before_training(
-                window_size=window_size,
-                hop_size=hop_size,
-                normalize_x=normalize_x,
-                normalize_y=normalize_y,
-                batch_size=batch_size,
-                num_heads=num_heads,
-                d_ff=d_ff,
-                p_drop=p_drop,
-                n_layers_encoder=n_layers_encoder,
-                n_layers_decoder=n_layers_decoder,
-                embeding_extended=embeding_extended,
-                d_regressor=d_regressor,
-                lr=lr,
-                epochs=epochs,
-                d_z=d_z,
-            )
+        (
+            dataloader_train,
+            dataloader_test,
+            dataloader_test_final,
+            model,
+            dictionary_model,
+        ) = self.prepair_before_training(
+            window_size=window_size,
+            hop_size=hop_size,
+            normalize_x=normalize_x,
+            normalize_y=normalize_y,
+            batch_size=batch_size,
+            num_heads=num_heads,
+            d_ff=d_ff,
+            p_drop=p_drop,
+            n_layers_encoder=n_layers_encoder,
+            n_layers_decoder=n_layers_decoder,
+            embeding_extended=embeding_extended,
+            d_regressor=d_regressor,
+            lr=lr,
+            epochs=epochs,
+            d_z=d_z,
         )
 
         # ptimizer
@@ -500,6 +516,21 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 training_mode=False,
                 print_out=True,
                 kind_data="test",
+                focus=focus,
+            )
+
+            # test final
+            self.iteration_loop(
+                model=model,
+                dataloader=dataloader_test_final,
+                optimizer=optimizer,
+                ep=ep,
+                dictionary_model=dictionary_model,
+                lamda_vae=lamda_vae,
+                lamda_combine=lamda_combine,
+                training_mode=False,
+                print_out=True,
+                kind_data="test_final",
                 focus=focus,
             )
 
