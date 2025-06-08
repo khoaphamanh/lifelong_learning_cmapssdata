@@ -294,7 +294,7 @@ class PlotPlotly:
             array_engines=array_engines_test,
             array_y_pred=array_y_pred_test,
             array_y_true=array_y_true_test,
-            type="Test"
+            type="Test",
             row=1,
             col=2,
         )
