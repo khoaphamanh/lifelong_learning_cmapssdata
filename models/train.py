@@ -15,24 +15,26 @@ from data.preprocessing import Preprocessing
 
 class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
     def __init__(self, name_subset):
-        super().__init__()
+        Preprocessing.__init__(self)
+        PlotPlotly.__init__(self)
         self.name_subset = name_subset
 
         # path model directory
         self.path_models_directory = os.path.dirname(os.path.abspath(__file__))
         self.directory_pretrained_models = "pretrained_models"
 
-        # marker
-        self.markers = [
-            "circle",
-            "circle-open",
-            "cross",
-            "diamond",
-            "diamond-open",
-            "square",
-            "square-open",
-            "x",
-        ]
+        # device
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        if torch.cuda.is_available():
+            self.name_gpu = torch.cuda.get_device_name(0)
+            self.n_gpus = torch.cuda.device_count()
+            self.vram = (
+                torch.cuda.get_device_properties(0).total_memory / 1024 / 1024 / 1024
+            )
+        else:
+            self.name_gpu = None
+            self.n_gpus = None
+            self.vram = None
 
     def load_data(
         self, window_size=30, hop_size=1, normalize_x=False, normalize_y=False
@@ -162,6 +164,10 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 engines = X[:, 0, 0]
                 X = X[:, :, 1:]
 
+                # to device
+                X = X.to(self.device)
+                y = y.to(self.device)
+
                 # forward pass
                 X_, y_pred, z, mean, log_var = model(X)
 
@@ -232,15 +238,15 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 # indexing to array
                 array_engines[
                     iter_mode * batch_size : iter_mode * batch_size + len(X)
-                ] = engines.detach().numpy()
+                ] = (engines.detach().cpu().numpy())
                 array_y_pred[
                     iter_mode * batch_size : iter_mode * batch_size + len(X)
-                ] = y_pred.detach().numpy()
+                ] = (y_pred.detach().cpu().numpy())
                 array_y_true[
                     iter_mode * batch_size : iter_mode * batch_size + len(X)
-                ] = y.detach().numpy()
+                ] = (y.detach().cpu().numpy())
                 array_z[iter_mode * batch_size : iter_mode * batch_size + len(X)] = (
-                    z.detach().numpy()
+                    z.detach().cpu().numpy()
                 )
 
             # calculate the mean loss normalize
@@ -374,6 +380,10 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             all_params=all_params,
             trainable_params=trainable_params,
             name_model=name_model,
+            device=self.device,
+            name_gpu=self.name_gpu,
+            vram=self.vram,
+            n_gpus=self.n_gpus,
         )
 
         # concat all dictionary
@@ -441,11 +451,11 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             d_z=d_z,
         )
 
+        # model to device
+        model = model.to(self.device)
+
         # ptimizer
         optimizer = torch.optim.Adam(params=model.parameters(), lr=lr)
-
-        # training loop:
-        print(f"Task: Regression")
 
         # init the saved lists
         list_loss_combined_train = []
@@ -639,7 +649,7 @@ if __name__ == "__main__":
     lr = 0.001
     lamda_vae = 2
     lamda_combine = 1
-    epochs = 5
+    epochs = 50
     focus = "reg"  # "reg", "vae", or None
     plot_plotly = True
 
