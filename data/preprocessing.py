@@ -384,7 +384,16 @@ class Preprocessing:
         create name of the the plot with format html
         """
         # Create parts like "key_value" for each item in kwargs
-        parts = [f"{key}_{value}" for key, value in kwargs.items()]
+        cv = kwargs["cv"]
+
+        # if cv
+        if cv:
+            trial = kwargs["trial"]
+            trial_number = trial.number
+            index_split = kwargs["index_split"]
+            parts = [f"trial_{trial_number}", f"index_split_{index_split}"]
+        else:
+            parts = ["final_model"]
 
         # Join all parts with an underscore
         name = "_".join(parts)
