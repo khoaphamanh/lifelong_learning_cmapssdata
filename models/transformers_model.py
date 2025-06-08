@@ -348,6 +348,7 @@ class TransformerVAE(nn.Module):
             p_drop=p_drop,
             n_layers=n_layers_encoder,
         )
+        self.tanh = nn.Tanh()
 
         self.regressor = nn.Linear(d_z, d_regressor)
 
@@ -380,12 +381,13 @@ class TransformerVAE(nn.Module):
 
         # get the latent space z, mean and log_var
         z, mean, log_var = self.latent_space(x)
+        z_ = self.tanh(z)
 
         # regressor
-        rul = self.regressor(z)
+        rul = self.regressor(z_)
 
         # reshape z to the decoder
-        z_reshape = self.fc_z(z)
+        z_reshape = self.fc_z(z_)
         z_reshape = z_reshape.view(z_reshape.shape[0], -1, self.d_model)
 
         # reconstruct the x_
@@ -394,7 +396,7 @@ class TransformerVAE(nn.Module):
         # reshape x_ to the original shape
         x_ = self.linear_decoder(x_)
 
-        return x_, rul.reshape(len(rul)), z, mean, log_var
+        return x_, rul.reshape(len(rul)), z, z_, mean, log_var
 
 
 """
