@@ -411,6 +411,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         lamda_combine=1,
         epochs=20,
         focus=None,
+        plot_plotly=False,
     ):
         """
         regression
@@ -465,6 +466,9 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         list_loss_kl_train = []
         list_loss_kl_test = []
 
+        list_loss_rmse_final_test = []
+
+        # epoch loop
         for ep in range(epochs):
 
             # training mode
@@ -520,7 +524,18 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             )
 
             # test final
-            self.iteration_loop(
+            (
+                _,
+                _,
+                _,
+                _,
+                _,
+                _,
+                loss_rmse_total_final_test,
+                _,
+                _,
+                _,
+            ) = self.iteration_loop(
                 model=model,
                 dataloader=dataloader_test_final,
                 optimizer=optimizer,
@@ -553,43 +568,54 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             list_loss_kl_train.append(loss_kl_total_train)
             list_loss_kl_test.append(loss_kl_total_test)
 
-        fig = self.plot_z_train_test(
-            d_z=d_z,
-            array_engines_train=array_engines_train,
-            array_y_pred_train=array_y_pred_train,
-            array_y_true_train=array_y_true_train,
-            array_z_train=array_z_train,
-            array_engines_test=array_engines_test,
-            array_y_pred_test=array_y_pred_test,
-            array_y_true_test=array_y_true_test,
-            array_z_test=array_z_test,
-        )
-        fig.write_html("plot_z.html")
+            list_loss_rmse_final_test.append(loss_rmse_total_final_test)
 
-        fig = self.plot_loss_train_test(
-            list_loss_combined_train=list_loss_combined_train,
-            list_loss_combined_test=list_loss_combined_test,
-            list_loss_regression_train=list_loss_regression_train,
-            list_loss_regression_test=list_loss_regression_test,
-            list_loss_rmse_train=list_loss_rmse_train,
-            list_loss_rmse_test=list_loss_rmse_test,
-            list_loss_vae_train=list_loss_vae_train,
-            list_loss_vae_test=list_loss_vae_test,
-            list_loss_reconstruction_train=list_loss_reconstruction_train,
-            list_loss_reconstruction_test=list_loss_reconstruction_test,
-            list_loss_kl_train=list_loss_kl_train,
-            list_loss_kl_test=list_loss_kl_test,
-        )
-        fig.write_html("plot_loss_train_test.html")
+        #  plot plotly
+        if plot_plotly:
+            fig = self.plot_z_train_test(
+                d_z=d_z,
+                array_engines_train=array_engines_train,
+                array_y_pred_train=array_y_pred_train,
+                array_y_true_train=array_y_true_train,
+                array_z_train=array_z_train,
+                array_engines_test=array_engines_test,
+                array_y_pred_test=array_y_pred_test,
+                array_y_true_test=array_y_true_test,
+                array_z_test=array_z_test,
+            )
+            fig.write_html("plot_z.html")
 
-        # save the model
-        name_model = dictionary_model["name_model"]
-        state_dict = model.state_dict()
-        self.save_model(
-            path_model=name_model,
-            state_dict=state_dict,
-            dictionnary_model=dictionary_model,
-        )
+            fig = self.plot_loss_train_test(
+                list_loss_combined_train=list_loss_combined_train,
+                list_loss_combined_test=list_loss_combined_test,
+                list_loss_regression_train=list_loss_regression_train,
+                list_loss_regression_test=list_loss_regression_test,
+                list_loss_rmse_train=list_loss_rmse_train,
+                list_loss_rmse_test=list_loss_rmse_test,
+                list_loss_rmse_final_test=list_loss_rmse_final_test,
+                list_loss_vae_train=list_loss_vae_train,
+                list_loss_vae_test=list_loss_vae_test,
+                list_loss_reconstruction_train=list_loss_reconstruction_train,
+                list_loss_reconstruction_test=list_loss_reconstruction_test,
+                list_loss_kl_train=list_loss_kl_train,
+                list_loss_kl_test=list_loss_kl_test,
+                array_y_pred_train=array_y_pred_train,
+                array_y_true_train=array_y_true_train,
+                array_y_pred_test=array_y_pred_test,
+                array_y_true_test=array_y_true_test,
+                array_engines_train=array_engines_train,
+                array_engines_test=array_engines_test,
+            )
+            fig.write_html("plot_loss_train_test.html")
+
+            # save the model
+            name_model = dictionary_model["name_model"]
+            state_dict = model.state_dict()
+            self.save_model(
+                path_model=name_model,
+                state_dict=state_dict,
+                dictionnary_model=dictionary_model,
+            )
 
 
 if __name__ == "__main__":
@@ -613,9 +639,11 @@ if __name__ == "__main__":
     lr = 0.001
     lamda_vae = 2
     lamda_combine = 1
-    epochs = 50
+    epochs = 5
     focus = "reg"  # "reg", "vae", or None
+    plot_plotly = True
 
+    # init the class
     lllc = LifeLongLearningCMAPSS(name_subset=name_subset)
     lllc.regression_and_reconstruct(
         window_size=window_size,
@@ -636,4 +664,5 @@ if __name__ == "__main__":
         lamda_combine=lamda_combine,
         epochs=epochs,
         focus=focus,
+        plot_plotly=plot_plotly,
     )

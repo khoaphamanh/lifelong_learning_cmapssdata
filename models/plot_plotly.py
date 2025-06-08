@@ -17,6 +17,20 @@ class PlotPlotly:
             "x",
         ]
 
+    def count_and_indexing_engines(self, array_engines):
+        """
+        count and indexing from array engines
+        array_engines = [0,0,0,0,1,1,1,2,2]
+        count_index = [0 1 2 3 0 1 2 0 1]
+        """
+        count_index = np.zeros_like(array_engines)
+
+        for val in np.unique(array_engines):
+            indices = np.where(array_engines == val)[0]
+            count_index[indices] = np.arange(len(indices))
+
+        return count_index
+
     def plot_loss_train_test_single_trace(
         self, fig, list_loss_train, list_loss_test, row, col, list_loss_final_test=None
     ):
@@ -66,7 +80,7 @@ class PlotPlotly:
                     legendgroup="Test Final",
                     line=dict(color="orange"),
                     marker=dict(symbol=self.markers[0], color="orange"),
-                    showlegend=True if col == 1 and row == 3 else False,
+                    showlegend=True,
                 ),
                 row=row,
                 col=col,
@@ -77,10 +91,10 @@ class PlotPlotly:
     def plot_rul_prediction_single_trace(
         self,
         fig,
-        array_y_pred_train,
-        array_y_true_train,
-        array_y_pred_test,
-        array_y_true_test,
+        array_engines,
+        array_y_pred,
+        array_y_true,
+        type,
         col,
         row,
     ):
@@ -88,85 +102,56 @@ class PlotPlotly:
         plot the single trace of the rul prediction with x is n_instances and y is rul true/pred
         """
         # sort the arrays with descending order of array true and sort the array pred like this order
-        indices_desc = np.argsort(-array_y_true_train)
-        array_y_true_train = array_y_true_train[indices_desc]
-        array_y_pred_train = array_y_pred_train[indices_desc]
+        indices_desc = np.argsort(-array_y_true)
+        array_y_true = array_y_true[indices_desc]
+        array_y_pred = array_y_pred[indices_desc]
 
-        indices_desc = np.argsort(-array_y_true_test)
-        array_y_true_test = array_y_true_test[indices_desc]
-        array_y_pred_test = array_y_pred_test[indices_desc]
+        # array engines and
+        array_engines = array_engines[indices_desc]
+        count_indexing = self.count_and_indexing_engines(array_engines=array_engines)
+
+        # color
+        color_pred = "red" if type == "test" else "blue"
+
+        # plot rul train pred
+        customdata = np.stack(
+            [array_engines, count_indexing, array_y_pred, array_y_true],
+            axis=-1,
+            dtype=np.float32,
+        )
+
+        fig.add_trace(
+            go.Scatter(
+                x=np.arange(len(array_y_pred)),
+                y=array_y_pred,
+                mode="lines",
+                name="RUL Pred",
+                legendgroup="Train" if type == "train" else "Test",
+                line=dict(color=color_pred),
+                showlegend=True if col == 1 and row == 1 else False,
+                customdata=customdata,
+                hovertemplate=(
+                    "Engine: %{customdata[0]:.2f}<br>"
+                    "Index: %{customdata[1]:.2f}<br>"
+                    "RUL True: %{customdata[2]:.2f}<br>"
+                    "RUL Pred: %{customdata[3]:.2f}<extra></extra>"
+                ),
+            ),
+            row=row,
+            col=col,
+        )
 
         # plot rul train true
         fig.add_trace(
             go.Scatter(
-                x=np.arange(len(array_y_true_train)),
-                y=array_y_true_train,
+                x=np.arange(len(array_y_true)),
+                y=array_y_true,
                 mode="lines",
                 name="RUL True",
                 legendgroup="RUL True",
                 line=dict(color="black"),
                 showlegend=True if col == 4 and row == 1 else False,
                 hoverinfo="skip",
-            ),
-            row=row,
-            col=col,
-        )
-
-        # plot rul train pred
-        customdata_train = np.stack([array_y_pred_train, array_y_true_train], axis=-1)
-        fig.add_trace(
-            go.Scatter(
-                x=np.arange(len(array_y_pred_train)),
-                y=array_y_pred_train,
-                mode="lines",
-                name="RUL train",
-                legendgroup="Train",
-                line=dict(color="blue"),
-                showlegend=True if col == 1 and row == 1 else False,
-                customdata=customdata_train,
-                hovertemplate=(
-                    "Index: %{x}<br>"
-                    "RUL True: %{customdata[1]:.2f}<br>"
-                    "RUL Pred: %{customdata[0]:.2f}<extra></extra>"
-                ),
-            ),
-            row=row,
-            col=col,
-        )
-
-        # plot rul test true
-        fig.add_trace(
-            go.Scatter(
-                x=np.arange(len(array_y_true_test)),
-                y=array_y_true_test,
-                mode="lines",
-                name="RUL True",
-                legendgroup="RUL True",
-                line=dict(color="black"),
-                showlegend=True if col == 4 and row == 1 else False,
-                hoverinfo="skip",
-            ),
-            row=row,
-            col=col,
-        )
-
-        # plot rul train pred
-        customdata_test = np.stack([array_y_pred_test, array_y_true_test], axis=-1)
-        fig.add_trace(
-            go.Scatter(
-                x=np.arange(len(array_y_pred_test)),
-                y=array_y_pred_test,
-                mode="lines",
-                name="RUL test",
-                legendgroup="Test",
-                line=dict(color="red"),
-                showlegend=True if col == 1 and row == 1 else False,
-                customdata=customdata_test,
-                hovertemplate=(
-                    "Index: %{x}<br>"
-                    "RUL True: %{customdata[1]:.2f}<br>"
-                    "RUL Pred: %{customdata[0]:.2f}<extra></extra>"
-                ),
             ),
             row=row,
             col=col,
@@ -191,6 +176,8 @@ class PlotPlotly:
         array_y_true_train,
         array_y_pred_test,
         array_y_true_test,
+        array_engines_train,
+        array_engines_test,
     ):
         """
         plot the loss train and test
@@ -203,11 +190,11 @@ class PlotPlotly:
                 "Loss Combined",
                 "Loss MAE",
                 "Loss RMSE",
-                "RUL Train",
+                "RUL Prediction Train",
                 "Loss Reconstruction",
                 "Loss KL",
                 "Loss VAE",
-                "RUL Test",
+                "RUL Prediction Test",
             ],
         )
 
@@ -237,10 +224,10 @@ class PlotPlotly:
 
         self.plot_rul_prediction_single_trace(
             fig=fig,
-            array_y_pred_train=array_y_pred_train,
-            array_y_true_train=array_y_true_train,
-            array_y_pred_test=array_y_pred_test,
-            array_y_true_test=array_y_true_test,
+            array_y_pred=array_y_pred_train,
+            array_y_true=array_y_true_train,
+            array_engines=array_engines_train,
+            type="train",
             col=4,
             row=1,
         )
@@ -271,24 +258,32 @@ class PlotPlotly:
 
         self.plot_rul_prediction_single_trace(
             fig=fig,
-            array_y_pred_train=array_y_pred_train,
-            array_y_true_train=array_y_true_train,
-            array_y_pred_test=array_y_pred_test,
-            array_y_true_test=array_y_true_test,
+            array_y_pred=array_y_pred_test,
+            array_y_true=array_y_true_test,
+            array_engines=array_engines_test,
+            type="test",
             col=4,
             row=2,
         )
 
         # Update layout
         fig.update_layout(
-            title_text="Loss Train and Test",
+            title_text="Loss Train, Test and RUL Predictions",
             height=800,
-            showlegend=True,  # Ensure legend is shown
+            showlegend=True,
         )
         fig.update_xaxes(title_text="Epochs")
         fig.update_yaxes(title_text="Loss")
         fig.update_xaxes(title_text="Epochs")
         fig.update_yaxes(title_text="Loss")
+
+        # Customize x-axes and y-axes for (1,4)
+        fig.update_xaxes(title_text="Index", row=1, col=4)
+        fig.update_yaxes(title_text="RUL", row=1, col=4)
+
+        # Customize x-axes and y-axes for (2,4)
+        fig.update_xaxes(title_text="Index", row=2, col=4)
+        fig.update_yaxes(title_text="RUL", row=2, col=4)
 
         return fig
 
