@@ -4,7 +4,7 @@ import torch.nn as nn
 import numpy as np
 import sys
 import os
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Subset
 from torchinfo import summary
 from plot_plotly import PlotPlotly
 
@@ -157,6 +157,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             array_y_true = np.empty(shape=(n_instances))
             array_y_pred = np.empty(shape=(n_instances))
             array_z = np.empty(shape=(n_instances, d_z))
+            array_z_ = np.empty(shape=(n_instances, d_z))
 
             for iter_mode, (X, y) in enumerate(dataloader):
 
@@ -169,7 +170,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 y = y.to(self.device)
 
                 # forward pass
-                X_, y_pred, z, mean, log_var = model(X)
+                X_, y_pred, z, z_, mean, log_var = model(X)
 
                 # calculate the loss regression
                 loss_regression_this_batch = loss(y_pred, y)
@@ -248,6 +249,9 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 array_z[iter_mode * batch_size : iter_mode * batch_size + len(X)] = (
                     z.detach().cpu().numpy()
                 )
+                array_z_[iter_mode * batch_size : iter_mode * batch_size + len(X)] = (
+                    z_.detach().cpu().numpy()
+                )
 
             # calculate the mean loss normalize
             loss_regression_total = loss_regression_total / len(dataloader)
@@ -273,6 +277,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             array_y_pred,
             array_y_true,
             array_z,
+            array_z_,
             loss_combined_total,
             loss_regression_total,
             loss_rmse_total,
@@ -283,6 +288,8 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
 
     def prepair_before_training(
         self,
+        indices_train=None,
+        indices_val=None,
         window_size=30,
         hop_size=1,
         normalize_x=True,
@@ -310,6 +317,11 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             normalize_x=normalize_x,
             normalize_y=normalize_y,
         )
+
+        # if crossvalidation
+        if indices_train is not None and indices_val is not None:
+            dataset_train = Subset(dataset_train, indices_train)
+            dataset_test = Subset(dataset_train, indices_val)
 
         # dataloader
         dataloader_train = DataLoader(
@@ -403,6 +415,8 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
 
     def regression_and_reconstruct(
         self,
+        indices_train,
+        indices_val,
         window_size=30,
         hop_size=1,
         normalize_x=True,
@@ -434,6 +448,8 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             model,
             dictionary_model,
         ) = self.prepair_before_training(
+            indices_train=indices_train,
+            indices_val=indices_val,
             window_size=window_size,
             hop_size=hop_size,
             normalize_x=normalize_x,
@@ -487,6 +503,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 array_y_pred_train,
                 array_y_true_train,
                 array_z_train,
+                array_z__train,
                 loss_combined_total_train,
                 loss_regression_total_train,
                 loss_rmse_total_train,
@@ -513,6 +530,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 array_y_pred_test,
                 array_y_true_test,
                 array_z_test,
+                array_z__test,
                 loss_combined_total_test,
                 loss_regression_total_test,
                 loss_rmse_total_test,
@@ -534,30 +552,32 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             )
 
             # test final
-            (
-                _,
-                _,
-                _,
-                _,
-                _,
-                _,
-                loss_rmse_total_final_test,
-                _,
-                _,
-                _,
-            ) = self.iteration_loop(
-                model=model,
-                dataloader=dataloader_test_final,
-                optimizer=optimizer,
-                ep=ep,
-                dictionary_model=dictionary_model,
-                lamda_vae=lamda_vae,
-                lamda_combine=lamda_combine,
-                training_mode=False,
-                print_out=True,
-                kind_data="test_final",
-                focus=focus,
-            )
+            if dataloader_test_final is not None:
+                (
+                    _,
+                    _,
+                    _,
+                    _,
+                    _,
+                    _,
+                    _,
+                    loss_rmse_total_final_test,
+                    _,
+                    _,
+                    _,
+                ) = self.iteration_loop(
+                    model=model,
+                    dataloader=dataloader_test_final,
+                    optimizer=optimizer,
+                    ep=ep,
+                    dictionary_model=dictionary_model,
+                    lamda_vae=lamda_vae,
+                    lamda_combine=lamda_combine,
+                    training_mode=False,
+                    print_out=True,
+                    kind_data="test_final",
+                    focus=focus,
+                )
 
             # append the loss to the lists
             list_loss_combined_train.append(loss_combined_total_train)
@@ -582,6 +602,8 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
 
         #  plot plotly
         if plot_plotly:
+
+            # plot z
             fig = self.plot_z_train_test(
                 d_z=d_z,
                 array_engines_train=array_engines_train,
@@ -595,6 +617,21 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             )
             fig.write_html("plot_z.html")
 
+            # plot z_
+            fig = self.plot_z_train_test(
+                d_z=d_z,
+                array_engines_train=array_engines_train,
+                array_y_pred_train=array_y_pred_train,
+                array_y_true_train=array_y_true_train,
+                array_z_train=array_z__train,
+                array_engines_test=array_engines_test,
+                array_y_pred_test=array_y_pred_test,
+                array_y_true_test=array_y_true_test,
+                array_z_test=array_z__test,
+            )
+            fig.write_html("plot_z_.html")
+
+            # plot losses and rul prediction
             fig = self.plot_loss_train_test(
                 list_loss_combined_train=list_loss_combined_train,
                 list_loss_combined_test=list_loss_combined_test,
@@ -652,10 +689,14 @@ if __name__ == "__main__":
     epochs = 50
     focus = "reg"  # "reg", "vae", or None
     plot_plotly = True
+    indices_train = None
+    indices_val = None
 
     # init the class
     lllc = LifeLongLearningCMAPSS(name_subset=name_subset)
     lllc.regression_and_reconstruct(
+        indices_train=indices_train,
+        indices_val=indices_val,
         window_size=window_size,
         hop_size=hop_size,
         normalize_x=normalize_x,
