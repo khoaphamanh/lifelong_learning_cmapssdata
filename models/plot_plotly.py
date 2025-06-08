@@ -1,6 +1,7 @@
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import numpy as np
+import os
 
 
 class PlotPlotly:
@@ -17,6 +18,10 @@ class PlotPlotly:
             "x",
         ]
 
+        self.path_models_directory = os.path.dirname(os.path.abspath(__file__))
+        self.path_plots_directory = os.path.join(self.path_models_directory, "plots")
+        os.makedirs(self.path_plots_directory, exist_ok=True)
+
     def count_and_indexing_engines(self, array_engines):
         """
         count and indexing from array engines
@@ -30,6 +35,12 @@ class PlotPlotly:
             count_index[indices] = np.arange(len(indices))
 
         return count_index
+
+    def save_plot(self, fig, name_plot):
+        """
+        save the plot in plot directory
+        """
+        fig.write_html(f"{name_plot}.html")
 
     def plot_loss_train_test_single_trace(
         self, fig, list_loss_train, list_loss_test, row, col, list_loss_final_test=None
@@ -85,6 +96,98 @@ class PlotPlotly:
                 row=row,
                 col=col,
             )
+
+        return fig
+
+    def plot_loss_train_test(
+        self,
+        list_loss_combined_train,
+        list_loss_combined_test,
+        list_loss_regression_train,
+        list_loss_regression_test,
+        list_loss_rmse_train,
+        list_loss_rmse_test,
+        list_loss_rmse_final_test,
+        list_loss_vae_train,
+        list_loss_vae_test,
+        list_loss_reconstruction_train,
+        list_loss_reconstruction_test,
+        list_loss_kl_train,
+        list_loss_kl_test,
+    ):
+        """
+        plot the loss train and test
+        """
+        # create subplots
+        fig = make_subplots(
+            rows=2,
+            cols=3,
+            subplot_titles=[
+                "Loss Combined",
+                "Loss MAE",
+                "Loss RMSE",
+                "Loss Reconstruction",
+                "Loss KL",
+                "Loss VAE",
+            ],
+        )
+
+        # plot regression loss
+        self.plot_loss_train_test_single_trace(
+            fig,
+            list_loss_combined_train,
+            list_loss_combined_test,
+            row=1,
+            col=1,
+        )
+        self.plot_loss_train_test_single_trace(
+            fig,
+            list_loss_regression_train,
+            list_loss_regression_test,
+            row=1,
+            col=2,
+        )
+        self.plot_loss_train_test_single_trace(
+            fig,
+            list_loss_rmse_train,
+            list_loss_rmse_test,
+            row=1,
+            col=3,
+            list_loss_final_test=list_loss_rmse_final_test,
+        )
+
+        # plot vae loss
+        self.plot_loss_train_test_single_trace(
+            fig,
+            list_loss_reconstruction_train,
+            list_loss_reconstruction_test,
+            row=2,
+            col=1,
+        )
+        self.plot_loss_train_test_single_trace(
+            fig,
+            list_loss_kl_train,
+            list_loss_kl_test,
+            row=2,
+            col=2,
+        )
+
+        self.plot_loss_train_test_single_trace(
+            fig,
+            list_loss_vae_train,
+            list_loss_vae_test,
+            row=2,
+            col=3,
+        )
+
+        # Update layout
+        fig.update_layout(
+            title_text="Loss Train, Test and RUL Predictions",
+            height=800,
+            showlegend=True,
+        )
+        fig.update_xaxes(title_text="Epochs")
+        fig.update_yaxes(title_text="Loss")
 
         return fig
 
@@ -150,28 +253,15 @@ class PlotPlotly:
                 name="RUL True",
                 legendgroup="RUL True",
                 line=dict(color="black"),
-                showlegend=True if col == 4 and row == 1 else False,
+                showlegend=True if col == 1 and row == 1 else False,
                 hoverinfo="skip",
             ),
             row=row,
             col=col,
         )
 
-    def plot_loss_train_test(
+    def plot_rul_prediction(
         self,
-        list_loss_combined_train,
-        list_loss_combined_test,
-        list_loss_regression_train,
-        list_loss_regression_test,
-        list_loss_rmse_train,
-        list_loss_rmse_test,
-        list_loss_rmse_final_test,
-        list_loss_vae_train,
-        list_loss_vae_test,
-        list_loss_reconstruction_train,
-        list_loss_reconstruction_test,
-        list_loss_kl_train,
-        list_loss_kl_test,
         array_y_pred_train,
         array_y_true_train,
         array_y_pred_test,
@@ -180,90 +270,31 @@ class PlotPlotly:
         array_engines_test,
     ):
         """
-        plot the loss train and test
+        plot the rul true and prediction
         """
         # create subplots
         fig = make_subplots(
-            rows=2,
-            cols=4,
-            subplot_titles=[
-                "Loss Combined",
-                "Loss MAE",
-                "Loss RMSE",
-                "RUL Prediction Train",
-                "Loss Reconstruction",
-                "Loss KL",
-                "Loss VAE",
-                "RUL Prediction Test",
-            ],
-        )
-
-        # plot regression loss
-        self.plot_loss_train_test_single_trace(
-            fig,
-            list_loss_combined_train,
-            list_loss_combined_test,
-            row=1,
-            col=1,
-        )
-        self.plot_loss_train_test_single_trace(
-            fig,
-            list_loss_regression_train,
-            list_loss_regression_test,
-            row=1,
-            col=2,
-        )
-        self.plot_loss_train_test_single_trace(
-            fig,
-            list_loss_rmse_train,
-            list_loss_rmse_test,
-            row=1,
-            col=3,
-            list_loss_final_test=list_loss_rmse_final_test,
+            rows=1,
+            cols=2,
+            subplot_titles=["RUL train", "RUL test"],
         )
 
         self.plot_rul_prediction_single_trace(
             fig=fig,
+            array_engines=array_engines_train,
             array_y_pred=array_y_pred_train,
             array_y_true=array_y_true_train,
-            array_engines=array_engines_train,
-            type="train",
-            col=4,
             row=1,
-        )
-
-        # plot vae loss
-        self.plot_loss_train_test_single_trace(
-            fig,
-            list_loss_reconstruction_train,
-            list_loss_reconstruction_test,
-            row=2,
             col=1,
-        )
-        self.plot_loss_train_test_single_trace(
-            fig,
-            list_loss_kl_train,
-            list_loss_kl_test,
-            row=2,
-            col=2,
-        )
-
-        self.plot_loss_train_test_single_trace(
-            fig,
-            list_loss_vae_train,
-            list_loss_vae_test,
-            row=2,
-            col=3,
         )
 
         self.plot_rul_prediction_single_trace(
             fig=fig,
+            array_engines=array_engines_test,
             array_y_pred=array_y_pred_test,
             array_y_true=array_y_true_test,
-            array_engines=array_engines_test,
-            type="test",
-            col=4,
-            row=2,
+            row=1,
+            col=2,
         )
 
         # Update layout
@@ -272,18 +303,8 @@ class PlotPlotly:
             height=800,
             showlegend=True,
         )
-        fig.update_xaxes(title_text="Epochs")
-        fig.update_yaxes(title_text="Loss")
-        fig.update_xaxes(title_text="Epochs")
-        fig.update_yaxes(title_text="Loss")
-
-        # Customize x-axes and y-axes for (1,4)
-        fig.update_xaxes(title_text="Index", row=1, col=4)
-        fig.update_yaxes(title_text="RUL", row=1, col=4)
-
-        # Customize x-axes and y-axes for (2,4)
-        fig.update_xaxes(title_text="Index", row=2, col=4)
-        fig.update_yaxes(title_text="RUL", row=2, col=4)
+        fig.update_xaxes(title_text="Index")
+        fig.update_yaxes(title_text="RUL")
 
         return fig
 
