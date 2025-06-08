@@ -327,6 +327,7 @@ class TransformerVAE(nn.Module):
         n_layers_decoder,
         d_regressor,
         d_z,
+        compress_value_layer=False,
         embedding_extended=None,
     ):
         super().__init__()
@@ -348,7 +349,9 @@ class TransformerVAE(nn.Module):
             p_drop=p_drop,
             n_layers=n_layers_encoder,
         )
-        self.tanh = nn.Tanh()
+        self.compress_value_layer = (
+            nn.Tanh() if compress_value_layer == True else nn.Identity()
+        )
 
         self.regressor = nn.Linear(d_z, d_regressor)
 
@@ -381,7 +384,7 @@ class TransformerVAE(nn.Module):
 
         # get the latent space z, mean and log_var
         z, mean, log_var = self.latent_space(x)
-        z_ = self.tanh(z)
+        z_ = self.compress_value_layer(z)
 
         # regressor
         rul = self.regressor(z_)
