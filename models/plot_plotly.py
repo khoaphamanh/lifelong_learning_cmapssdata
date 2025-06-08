@@ -214,7 +214,7 @@ class PlotPlotly:
         count_indexing = self.count_and_indexing_engines(array_engines=array_engines)
 
         # color
-        color_pred = "red" if type == "test" else "blue"
+        color_pred = "blue" if type == "Train" else "red"
 
         # plot rul train pred
         customdata = np.stack(
@@ -229,7 +229,7 @@ class PlotPlotly:
                 y=array_y_pred,
                 mode="lines",
                 name="RUL Pred",
-                legendgroup="Train" if type == "train" else "Test",
+                legendgroup=type,
                 line=dict(color=color_pred),
                 showlegend=True if col == 1 and row == 1 else False,
                 customdata=customdata,
@@ -284,6 +284,7 @@ class PlotPlotly:
             array_engines=array_engines_train,
             array_y_pred=array_y_pred_train,
             array_y_true=array_y_true_train,
+            type="Train",
             row=1,
             col=1,
         )
@@ -293,6 +294,7 @@ class PlotPlotly:
             array_engines=array_engines_test,
             array_y_pred=array_y_pred_test,
             array_y_true=array_y_true_test,
+            type="Test"
             row=1,
             col=2,
         )
