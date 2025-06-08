@@ -40,7 +40,9 @@ class PlotPlotly:
         """
         save the plot in plot directory
         """
-        fig.write_html(f"{name_plot}.html")
+        # path plot
+        path_plot = os.path.join(self.path_plots_directory, f"{name_plot}.html")
+        fig.write_html(path_plot)
 
     def plot_loss_train_test_single_trace(
         self, fig, list_loss_train, list_loss_test, row, col, list_loss_final_test=None
@@ -182,7 +184,7 @@ class PlotPlotly:
 
         # Update layout
         fig.update_layout(
-            title_text="Loss Train, Test and RUL Predictions",
+            title_text="Loss Train and Test",
             height=800,
             showlegend=True,
         )
@@ -218,7 +220,7 @@ class PlotPlotly:
 
         # plot rul train pred
         customdata = np.stack(
-            [array_engines, count_indexing, array_y_pred, array_y_true],
+            [array_engines, count_indexing, array_y_true, array_y_pred],
             axis=-1,
             dtype=np.float32,
         )
@@ -228,14 +230,14 @@ class PlotPlotly:
                 x=np.arange(len(array_y_pred)),
                 y=array_y_pred,
                 mode="lines",
-                name="RUL Pred",
+                name=f"RUL {type}",
                 legendgroup=type,
                 line=dict(color=color_pred),
-                showlegend=True if col == 1 and row == 1 else False,
+                showlegend=True,
                 customdata=customdata,
                 hovertemplate=(
-                    "Engine: %{customdata[0]:.2f}<br>"
-                    "Index: %{customdata[1]:.2f}<br>"
+                    "Engine: %{customdata[0]:d}<br>"
+                    "Index: %{customdata[1]:d}<br>"
                     "RUL True: %{customdata[2]:.2f}<br>"
                     "RUL Pred: %{customdata[3]:.2f}<extra></extra>"
                 ),
@@ -301,7 +303,7 @@ class PlotPlotly:
 
         # Update layout
         fig.update_layout(
-            title_text="Loss Train, Test and RUL Predictions",
+            title_text="RUL Predictions",
             height=800,
             showlegend=True,
         )
