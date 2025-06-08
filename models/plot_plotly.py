@@ -18,7 +18,7 @@ class PlotPlotly:
         ]
 
     def plot_loss_train_test_single_trace(
-        self, fig, list_loss_train, list_loss_test, row, col
+        self, fig, list_loss_train, list_loss_test, row, col, list_loss_final_test=None
     ):
         """
         Plot the loss train and test in single trace for a specific subplot (row, col).
@@ -54,7 +54,123 @@ class PlotPlotly:
             row=row,
             col=col,
         )
+
+        # plot final test
+        if list_loss_final_test is not None:
+            fig.add_trace(
+                go.Scatter(
+                    x=np.arange(len(list_loss_final_test)),
+                    y=list_loss_final_test,
+                    mode="lines+markers",
+                    name="Test Final",
+                    legendgroup="Test Final",
+                    line=dict(color="orange"),
+                    marker=dict(symbol=self.markers[0], color="orange"),
+                    showlegend=True if col == 1 and row == 3 else False,
+                ),
+                row=row,
+                col=col,
+            )
+
         return fig
+
+    def plot_rul_prediction_single_trace(
+        self,
+        fig,
+        array_y_pred_train,
+        array_y_true_train,
+        array_y_pred_test,
+        array_y_true_test,
+        col,
+        row,
+    ):
+        """
+        plot the single trace of the rul prediction with x is n_instances and y is rul true/pred
+        """
+        # sort the arrays with descending order of array true and sort the array pred like this order
+        indices_desc = np.argsort(-array_y_true_train)
+        array_y_true_train = array_y_true_train[indices_desc]
+        array_y_pred_train = array_y_pred_train[indices_desc]
+
+        indices_desc = np.argsort(-array_y_true_test)
+        array_y_true_test = array_y_true_test[indices_desc]
+        array_y_pred_test = array_y_pred_test[indices_desc]
+
+        # plot rul train true
+        fig.add_trace(
+            go.Scatter(
+                x=np.arange(len(array_y_true_train)),
+                y=array_y_true_train,
+                mode="lines",
+                name="RUL True",
+                legendgroup="RUL True",
+                line=dict(color="black"),
+                showlegend=True if col == 4 and row == 1 else False,
+                hoverinfo="skip",
+            ),
+            row=row,
+            col=col,
+        )
+
+        # plot rul train pred
+        customdata_train = np.stack([array_y_pred_train, array_y_true_train], axis=-1)
+        fig.add_trace(
+            go.Scatter(
+                x=np.arange(len(array_y_pred_train)),
+                y=array_y_pred_train,
+                mode="lines",
+                name="RUL train",
+                legendgroup="Train",
+                line=dict(color="blue"),
+                showlegend=True if col == 1 and row == 1 else False,
+                customdata=customdata_train,
+                hovertemplate=(
+                    "Index: %{x}<br>"
+                    "RUL True: %{customdata[1]:.2f}<br>"
+                    "RUL Pred: %{customdata[0]:.2f}<extra></extra>"
+                ),
+            ),
+            row=row,
+            col=col,
+        )
+
+        # plot rul test true
+        fig.add_trace(
+            go.Scatter(
+                x=np.arange(len(array_y_true_test)),
+                y=array_y_true_test,
+                mode="lines",
+                name="RUL True",
+                legendgroup="RUL True",
+                line=dict(color="black"),
+                showlegend=True if col == 4 and row == 1 else False,
+                hoverinfo="skip",
+            ),
+            row=row,
+            col=col,
+        )
+
+        # plot rul train pred
+        customdata_test = np.stack([array_y_pred_test, array_y_true_test], axis=-1)
+        fig.add_trace(
+            go.Scatter(
+                x=np.arange(len(array_y_pred_test)),
+                y=array_y_pred_test,
+                mode="lines",
+                name="RUL test",
+                legendgroup="Test",
+                line=dict(color="red"),
+                showlegend=True if col == 1 and row == 1 else False,
+                customdata=customdata_test,
+                hovertemplate=(
+                    "Index: %{x}<br>"
+                    "RUL True: %{customdata[1]:.2f}<br>"
+                    "RUL Pred: %{customdata[0]:.2f}<extra></extra>"
+                ),
+            ),
+            row=row,
+            col=col,
+        )
 
     def plot_loss_train_test(
         self,
@@ -64,12 +180,17 @@ class PlotPlotly:
         list_loss_regression_test,
         list_loss_rmse_train,
         list_loss_rmse_test,
+        list_loss_rmse_final_test,
         list_loss_vae_train,
         list_loss_vae_test,
         list_loss_reconstruction_train,
         list_loss_reconstruction_test,
         list_loss_kl_train,
         list_loss_kl_test,
+        array_y_pred_train,
+        array_y_true_train,
+        array_y_pred_test,
+        array_y_true_test,
     ):
         """
         plot the loss train and test
@@ -77,49 +198,62 @@ class PlotPlotly:
         # create subplots
         fig = make_subplots(
             rows=2,
-            cols=3,
+            cols=4,
             subplot_titles=[
                 "Loss Combined",
                 "Loss MAE",
                 "Loss RMSE",
+                "RUL Train",
                 "Loss Reconstruction",
                 "Loss KL",
                 "Loss VAE",
+                "RUL Test",
             ],
         )
 
         # plot regression loss
-        fig = self.plot_loss_train_test_single_trace(
+        self.plot_loss_train_test_single_trace(
             fig,
             list_loss_combined_train,
             list_loss_combined_test,
             row=1,
             col=1,
         )
-        fig = self.plot_loss_train_test_single_trace(
+        self.plot_loss_train_test_single_trace(
             fig,
             list_loss_regression_train,
             list_loss_regression_test,
             row=1,
             col=2,
         )
-        fig = self.plot_loss_train_test_single_trace(
+        self.plot_loss_train_test_single_trace(
             fig,
             list_loss_rmse_train,
             list_loss_rmse_test,
             row=1,
             col=3,
+            list_loss_final_test=list_loss_rmse_final_test,
+        )
+
+        self.plot_rul_prediction_single_trace(
+            fig=fig,
+            array_y_pred_train=array_y_pred_train,
+            array_y_true_train=array_y_true_train,
+            array_y_pred_test=array_y_pred_test,
+            array_y_true_test=array_y_true_test,
+            col=4,
+            row=1,
         )
 
         # plot vae loss
-        fig = self.plot_loss_train_test_single_trace(
+        self.plot_loss_train_test_single_trace(
             fig,
             list_loss_reconstruction_train,
             list_loss_reconstruction_test,
             row=2,
             col=1,
         )
-        fig = self.plot_loss_train_test_single_trace(
+        self.plot_loss_train_test_single_trace(
             fig,
             list_loss_kl_train,
             list_loss_kl_test,
@@ -127,12 +261,22 @@ class PlotPlotly:
             col=2,
         )
 
-        fig = self.plot_loss_train_test_single_trace(
+        self.plot_loss_train_test_single_trace(
             fig,
             list_loss_vae_train,
             list_loss_vae_test,
             row=2,
             col=3,
+        )
+
+        self.plot_rul_prediction_single_trace(
+            fig=fig,
+            array_y_pred_train=array_y_pred_train,
+            array_y_true_train=array_y_true_train,
+            array_y_pred_test=array_y_pred_test,
+            array_y_true_test=array_y_true_test,
+            col=4,
+            row=2,
         )
 
         # Update layout
