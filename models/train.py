@@ -62,6 +62,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
     def load_model(
         self,
         seq_length,
+        compress_value_layer,
         embeding_extended,
         d_model,
         num_heads,
@@ -76,6 +77,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         transformer model for regression
         """
         model = TransformerVAE(
+            compress_value_layer=compress_value_layer,
             embedding_extended=embeding_extended,
             seq_length=seq_length,
             d_model=d_model,
@@ -196,21 +198,6 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 # calculate the loss vae
                 loss_vae_total = loss_vae_total + loss_vae_this_batch.item()
 
-                """
-                if ep == 0 and iter_mode == 0:
-                    self.initial_mae = (
-                        loss_regression_this_batch.item()
-                    )  # Save initial MAE
-                    self.initial_vae = (
-                        loss_vae_this_batch.item()
-                    )  # Save initial reconstruction loss
-
-                loss_regression_this_batch = loss_regression_this_batch / (
-                    self.initial_mae + 1e-8
-                )
-                loss_vae_this_batch = loss_vae_this_batch / (self.initial_vae + 1e-8)
-                """
-
                 # calculate loss combined
                 loss_vae_this_batch = 0 if focus == "reg" else loss_vae_this_batch
                 loss_regression_this_batch = (
@@ -288,8 +275,10 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
 
     def prepair_before_training(
         self,
-        indices_train=None,
-        indices_val=None,
+        dataset_train,
+        dataset_test,
+        dataset_test_final,
+        model,
         window_size=30,
         hop_size=1,
         normalize_x=True,
@@ -300,55 +289,23 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         p_drop=0.1,
         n_layers_encoder=1,
         n_layers_decoder=1,
+        compress_value_layer=False,
         embeding_extended=None,
         d_regressor=1,
         d_z=8,
         lr=0.001,
         epochs=20,
+        cv=False,
+        index_split=None,
+        n_splits=None,
+        trial=None,
     ):
         """
         load data and model before training
         """
 
-        # load dataset
-        dataset_train, dataset_test, dataset_test_final = self.load_data(
-            window_size=window_size,
-            hop_size=hop_size,
-            normalize_x=normalize_x,
-            normalize_y=normalize_y,
-        )
-
-        # if crossvalidation
-        if indices_train is not None and indices_val is not None:
-            dataset_train = Subset(dataset_train, indices_train)
-            dataset_test = Subset(dataset_train, indices_val)
-
-        # dataloader
-        dataloader_train = DataLoader(
-            dataset=dataset_train, batch_size=batch_size, shuffle=True
-        )
-        dataloader_test = DataLoader(
-            dataset=dataset_test, batch_size=batch_size, shuffle=True
-        )
-        dataloader_test_final = DataLoader(
-            dataset=dataset_test_final, batch_size=batch_size, shuffle=True
-        )
-
         # load model transformer
-        d_model = dataloader_train.dataset.tensors[0].shape[-1] - 1
-        model = self.load_model(
-            embeding_extended=embeding_extended,
-            d_model=d_model,
-            num_heads=num_heads,
-            d_ff=d_ff,
-            p_drop=p_drop,
-            n_layers_encoder=n_layers_encoder,
-            n_layers_decoder=n_layers_decoder,
-            d_regressor=d_regressor,
-            seq_length=window_size,
-            d_z=d_z,
-        )
-        summary(model)
+        d_model = dataset_train.tensors[0].shape[-1] - 1
 
         # hyperparameters
         hyperparameters = self.dictionary_hyperparameters(
@@ -361,21 +318,35 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             num_heads=num_heads,
             d_ff=d_ff,
             p_drop=p_drop,
-            n_layers=n_layers_encoder,
+            n_layers_encoder=n_layers_encoder,
+            n_layers_decoder=n_layers_decoder,
+            compress_value_layer=compress_value_layer,
+            embeding_extended=embeding_extended,
             d_regressor=d_regressor,
             lr=lr,
             d_z=d_z,
             epochs=epochs,
+            cv=cv,
+            index_split=index_split,
+            n_splits=n_splits,
+            trial=trial,
+            trial_number=None if not cv else trial.number,
         )
 
         # data configuration
+        n_iterations_train = np.ceil(len(dataset_train) / batch_size)
+        n_iterations_test = np.ceil(len(dataset_test) / batch_size)
+        n_iterations_test_final = (
+            np.ceil(len(dataset_test_final) / batch_size) if not cv else None
+        )
+
         configurations_data = self.dictionary_hyperparameters(
             n_instances_train=len(dataset_train),
             n_instances_test=len(dataset_test),
-            n_instances_test_final=len(dataset_test_final),
-            n_iterations_train=len(dataloader_train),
-            n_iterations_test=len(dataloader_test),
-            n_iterations_test_final=len(dataloader_test_final),
+            n_instances_test_final=len(dataset_test_final) if not cv else None,
+            n_iterations_train=n_iterations_train,
+            n_iterations_test=n_iterations_test,
+            n_iterations_test_final=n_iterations_test_final,
         )
 
         # model configuration
@@ -405,18 +376,15 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             **configurations_data,
         }
 
-        return (
-            dataloader_train,
-            dataloader_test,
-            dataloader_test_final,
-            model,
-            dictionary_model,
-        )
+        return dictionary_model
 
     def regression_and_reconstruct(
         self,
-        indices_train,
-        indices_val,
+        dataloader_train,
+        dataloader_test,
+        dataloader_test_final,
+        model,
+        dictionary_model,
         window_size=30,
         hop_size=1,
         normalize_x=True,
@@ -427,6 +395,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         p_drop=0.1,
         n_layers_encoder=1,
         n_layers_decoder=1,
+        compress_value_layer=False,
         embeding_extended=None,
         d_regressor=1,
         d_z=8,
@@ -434,22 +403,63 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         lamda_vae=1,
         lamda_combine=1,
         epochs=20,
+        cv=False,
+        index_split=None,
+        n_splits=None,
+        trial=None,
         focus=None,
         plot_plotly=False,
     ):
         """
         regression
         """
+        # check if cv, if not load all data
+        if not cv:
+
+            # load dataset
+            dataset_train, dataset_test, dataset_test_final = self.load_data(
+                window_size=window_size,
+                hop_size=hop_size,
+                normalize_x=normalize_x,
+                normalize_y=normalize_y,
+            )
+
+            # load model
+            d_model = dataset_train.tensors[0].shape[-1] - 1
+            model = self.load_model(
+                compress_value_layer=compress_value_layer,
+                embeding_extended=embeding_extended,
+                d_model=d_model,
+                num_heads=num_heads,
+                d_ff=d_ff,
+                p_drop=p_drop,
+                n_layers_encoder=n_layers_encoder,
+                n_layers_decoder=n_layers_decoder,
+                d_regressor=d_regressor,
+                seq_length=window_size,
+                d_z=d_z,
+            )
+            summary(model)
+
+        # dataloader
+        dataloader_train = DataLoader(
+            dataset=dataset_train, batch_size=batch_size, shuffle=True
+        )
+        dataloader_test = DataLoader(
+            dataset=dataset_test, batch_size=batch_size, shuffle=True
+        )
+        dataloader_test_final = (
+            DataLoader(dataset=dataset_test_final, batch_size=batch_size, shuffle=True)
+            if not cv
+            else None
+        )
+
         # prepair before training
-        (
-            dataloader_train,
-            dataloader_test,
-            dataloader_test_final,
-            model,
-            dictionary_model,
-        ) = self.prepair_before_training(
-            indices_train=indices_train,
-            indices_val=indices_val,
+        dictionary_model = self.prepair_before_training(
+            dataset_train=dataset_train,
+            dataset_test=dataset_test,
+            dataset_test_final=dataset_test_final,
+            model=model,
             window_size=window_size,
             hop_size=hop_size,
             normalize_x=normalize_x,
@@ -460,12 +470,21 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             p_drop=p_drop,
             n_layers_encoder=n_layers_encoder,
             n_layers_decoder=n_layers_decoder,
+            compress_value_layer=compress_value_layer,
             embeding_extended=embeding_extended,
             d_regressor=d_regressor,
             lr=lr,
             epochs=epochs,
             d_z=d_z,
+            cv=cv,
+            index_split=index_split,
+            n_splits=n_splits,
+            trial=trial,
         )
+        print("dictionary_model:")
+        for i, j in dictionary_model.items():
+            print(f"{i}: {j}")
+        print()
 
         # model to device
         model = model.to(self.device)
@@ -552,7 +571,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             )
 
             # test final
-            if dataloader_test_final is not None:
+            if not cv:
                 (
                     _,
                     _,
@@ -670,6 +689,11 @@ if __name__ == "__main__":
 
     # hyperparameters
     name_subset = "FD001"
+    dataloader_train = None
+    dataloader_test = None
+    dataloader_test_final = None
+    model = None
+    dictionary_model = None
     window_size = 30
     hop_size = 1
     normalize_x = True
@@ -679,24 +703,30 @@ if __name__ == "__main__":
     d_ff = 32
     p_drop = 0.1
     d_regressor = 1
-    n_layers_encoder = 2
-    n_layers_decoder = 2
+    n_layers_encoder = 1
+    n_layers_decoder = 1
+    compress_value_layer = False
     embeding_extended = 32
     d_z = 16
     lr = 0.001
     lamda_vae = 2
     lamda_combine = 1
-    epochs = 50
+    epochs = 5
     focus = "reg"  # "reg", "vae", or None
+    cv = False
     plot_plotly = True
-    indices_train = None
-    indices_val = None
+    index_split = None
+    n_splits = None
+    trial = None
 
     # init the class
     lllc = LifeLongLearningCMAPSS(name_subset=name_subset)
     lllc.regression_and_reconstruct(
-        indices_train=indices_train,
-        indices_val=indices_val,
+        dataloader_train=dataloader_train,
+        dataloader_test=dataloader_test,
+        dataloader_test_final=dataloader_test_final,
+        model=model,
+        dictionary_model=dictionary_model,
         window_size=window_size,
         hop_size=hop_size,
         normalize_x=normalize_x,
@@ -716,4 +746,8 @@ if __name__ == "__main__":
         epochs=epochs,
         focus=focus,
         plot_plotly=plot_plotly,
+        cv=cv,
+        index_split=index_split,
+        n_splits=n_splits,
+        trial=trial,
     )
