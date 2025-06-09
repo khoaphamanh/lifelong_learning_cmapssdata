@@ -117,6 +117,43 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         """
         return np.sqrt(np.mean((y_true - y_pred) ** 2))
 
+    def create_name(self, end, **kwargs):
+        """
+        create name of the the plot with format html
+        """
+        # Create parts like "key_value" for each item in kwargs
+        cv = kwargs["cv"]
+
+        # if cv
+        if cv:
+            trial = kwargs["trial"]
+            trial_number = trial.number
+            index_split = kwargs["index_split"]
+            parts = [f"trial_{trial_number}", f"index_split_{index_split}"]
+        else:
+            parts = ["final_model"]
+
+        # Join all parts with an underscore
+        name = "_".join(parts)
+
+        # Add .html at the end
+        name_file = f"{name}.{end}"
+
+        # path of the name file
+        path_pretrained_models_name_subset = os.path.join(
+            self.path_models_directory,
+            self.directory_pretrained_models,
+            self.name_subset,
+        )
+        os.makedirs(path_pretrained_models_name_subset, exist_ok=True)
+
+        path = os.path.join(
+            path_pretrained_models_name_subset,
+            name_file,
+        )
+
+        return path
+
     def iteration_loop(
         self,
         model: TransformerVAE,
@@ -151,12 +188,15 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             loss_vae_total = 0
             loss_combined_total = 0
 
-            # saved array
+            # hyperparameters
             d_z = dictionary_model["d_z"]
             batch_size = dictionary_model["batch_size"]
             ep = 0 if ep is None else ep
             n_instances = dictionary_model[f"n_instances_{kind_data}"]
             cv = dictionary_model["cv"]
+            trial = dictionary_model["trial"]
+
+            # saved array
             array_engines = np.empty(shape=(n_instances))
             array_y_true = np.empty(shape=(n_instances))
             array_y_pred = np.empty(shape=(n_instances))
@@ -295,6 +335,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         dataset_train,
         dataset_test,
         dataset_test_final,
+        d_model,
         model,
         window_size=30,
         hop_size=1,
@@ -313,6 +354,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         lamda_combine=1,
         d_z=8,
         lr=0.001,
+        wd=0.001,
         epochs=20,
         cv=False,
         index_split=None,
@@ -323,11 +365,9 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         load data and model before training
         """
 
-        # load model transformer
-        d_model = 1  # dataset_train.tensors[0].shape[-1] - 1
-
         # hyperparameters
         hyperparameters = self.dictionary_hyperparameters(
+            name_subset=self.name_subset,
             window_size=window_size,
             hop_size=hop_size,
             normalize_x=normalize_x,
@@ -345,6 +385,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             lamda_vae=lamda_vae,
             lamda_combine=lamda_combine,
             lr=lr,
+            wd=wd,
             d_z=d_z,
             epochs=epochs,
             cv=cv,
@@ -371,8 +412,6 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
 
         # model configuration
         name_model = self.create_name(
-            mother_directory=self.path_models_directory,
-            childrend_directory=self.directory_pretrained_models,
             end=self.end_pth,
             **hyperparameters,
         )
@@ -419,6 +458,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         d_regressor=1,
         d_z=8,
         lr=0.001,
+        wd=0.0001,
         lamda_vae=1,
         lamda_combine=1,
         epochs=20,
@@ -445,7 +485,12 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             )
 
         # load model
-        d_model = dataset_train.tensors[0].shape[-1] - 1
+        d_model = (
+            dataset_train.tensors[0].shape[-1]
+            if not cv
+            else dataset_train.dataset.tensors[0].shape[-1]
+        )
+        d_model = d_model - 1
         model = self.load_model(
             compress_value_layer=compress_value_layer,
             embeding_extended=embeding_extended,
@@ -459,7 +504,6 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             seq_length=window_size,
             d_z=d_z,
         )
-        summary(model)
 
         # dataloader
         dataloader_train = DataLoader(
@@ -480,6 +524,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             dataset_test=dataset_test,
             dataset_test_final=dataset_test_final,
             model=model,
+            d_model=d_model,
             window_size=window_size,
             hop_size=hop_size,
             normalize_x=normalize_x,
@@ -496,6 +541,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             lamda_vae=lamda_vae,
             lamda_combine=lamda_combine,
             lr=lr,
+            wd=wd,
             epochs=epochs,
             d_z=d_z,
             cv=cv,
@@ -503,15 +549,13 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             n_splits=n_splits,
             trial=trial,
         )
-        # print("dictionary_model:")
-        # for i, j in dictionary_model.items():
-        #     print(f"{i}: {j}")
-        # print()
 
         # init wandb
         if project is not None:
+            name_run = f"trial_{trial.number}_split_{index_split}" if cv else None
             wandb.init(
                 project=project,
+                name=name_run,
                 config={"hyperparameters_and_configuations": dictionary_model},
                 settings=wandb.Settings(code_dir=self.path_mother_directory),
             )
@@ -521,7 +565,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         model = model.to(self.device)
 
         # ptimizer
-        optimizer = torch.optim.Adam(params=model.parameters(), lr=lr)
+        optimizer = torch.optim.Adam(params=model.parameters(), lr=lr, weight_decay=wd)
 
         # init the saved lists
         list_loss_combined_train = []
@@ -648,7 +692,8 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             list_loss_kl_train.append(loss_kl_total_train)
             list_loss_kl_test.append(loss_kl_total_test)
 
-            list_loss_rmse_final_test.append(loss_rmse_total_final_test)
+            if not cv:
+                list_loss_rmse_final_test.append(loss_rmse_total_final_test)
 
             # report the z, z_, rul_prediction
             # plot z
@@ -740,6 +785,9 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             dictionnary_model=dictionary_model,
         )
 
+        # finish the run
+        wandb.finish()
+
         return (
             loss_regression_total_test,
             loss_reconstruction_total_test,
@@ -772,6 +820,7 @@ if __name__ == "__main__":
     embeding_extended = 32
     d_z = 3
     lr = 0.001
+    wd = 0.0001
     lamda_vae = 2
     lamda_combine = 1
     epochs = 5
@@ -800,8 +849,10 @@ if __name__ == "__main__":
         n_layers_encoder=n_layers_encoder,
         n_layers_decoder=n_layers_decoder,
         embeding_extended=embeding_extended,
+        compress_value_layer=compress_value_layer,
         d_regressor=d_regressor,
         lr=lr,
+        wd=wd,
         d_z=d_z,
         lamda_vae=lamda_vae,
         lamda_combine=lamda_combine,
