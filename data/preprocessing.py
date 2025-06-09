@@ -380,34 +380,6 @@ class Preprocessing:
 
         return n_checkpoints_pro_engines_dict
 
-    def create_name(self, mother_directory, childrend_directory, end, **kwargs):
-        """
-        create name of the the plot with format html
-        """
-        # Create parts like "key_value" for each item in kwargs
-        cv = kwargs["cv"]
-
-        # if cv
-        if cv:
-            trial = kwargs["trial"]
-            trial_number = trial.number
-            index_split = kwargs["index_split"]
-            parts = [f"trial_{trial_number}", f"index_split_{index_split}"]
-        else:
-            parts = ["final_model"]
-
-        # Join all parts with an underscore
-        name = "_".join(parts)
-
-        # Add .html at the end
-        name_file = f"{name}.{end}"
-
-        # path of the name file
-        os.makedirs(os.path.join(mother_directory, childrend_directory), exist_ok=True)
-        path_name_file = os.path.join(mother_directory, childrend_directory, name_file)
-
-        return path_name_file
-
 
 if __name__ == "__main__":
 
