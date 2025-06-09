@@ -309,6 +309,8 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         compress_value_layer=False,
         embeding_extended=None,
         d_regressor=1,
+        lamda_vae=1,
+        lamda_combine=1,
         d_z=8,
         lr=0.001,
         epochs=20,
@@ -340,6 +342,8 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             compress_value_layer=compress_value_layer,
             embeding_extended=embeding_extended,
             d_regressor=d_regressor,
+            lamda_vae=lamda_vae,
+            lamda_combine=lamda_combine,
             lr=lr,
             d_z=d_z,
             epochs=epochs,
@@ -396,11 +400,9 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
 
     def regression_and_reconstruct(
         self,
-        dataloader_train,
-        dataloader_test,
-        dataloader_test_final,
-        model,
-        dictionary_model,
+        dataset_train,
+        dataset_test,
+        dataset_test_final,
         project=None,
         window_size=30,
         hop_size=1,
@@ -442,35 +444,22 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 normalize_y=normalize_y,
             )
 
-            # load model
-            d_model = dataset_train.tensors[0].shape[-1] - 1
-            model = self.load_model(
-                compress_value_layer=compress_value_layer,
-                embeding_extended=embeding_extended,
-                d_model=d_model,
-                num_heads=num_heads,
-                d_ff=d_ff,
-                p_drop=p_drop,
-                n_layers_encoder=n_layers_encoder,
-                n_layers_decoder=n_layers_decoder,
-                d_regressor=d_regressor,
-                seq_length=window_size,
-                d_z=d_z,
-            )
-            summary(model)
-
-        # def random_downsample_dataset(dataset, subset_size):
-        #     # Make sure subset_size does not exceed dataset length
-        #     subset_size = min(subset_size, len(dataset))
-        #     # Generate random permutation of indices
-        #     indices = torch.randperm(len(dataset))[:subset_size]
-        #     # Create a Subset
-        #     return Subset(dataset, indices)
-
-        # dataset_train = random_downsample_dataset(
-        #     dataset=dataset_train, subset_size=100
-        # )
-        # dataset_test = random_downsample_dataset(dataset=dataset_test, subset_size=100)
+        # load model
+        d_model = dataset_train.tensors[0].shape[-1] - 1
+        model = self.load_model(
+            compress_value_layer=compress_value_layer,
+            embeding_extended=embeding_extended,
+            d_model=d_model,
+            num_heads=num_heads,
+            d_ff=d_ff,
+            p_drop=p_drop,
+            n_layers_encoder=n_layers_encoder,
+            n_layers_decoder=n_layers_decoder,
+            d_regressor=d_regressor,
+            seq_length=window_size,
+            d_z=d_z,
+        )
+        summary(model)
 
         # dataloader
         dataloader_train = DataLoader(
@@ -504,6 +493,8 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             compress_value_layer=compress_value_layer,
             embeding_extended=embeding_extended,
             d_regressor=d_regressor,
+            lamda_vae=lamda_vae,
+            lamda_combine=lamda_combine,
             lr=lr,
             epochs=epochs,
             d_z=d_z,
@@ -749,6 +740,12 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             dictionnary_model=dictionary_model,
         )
 
+        return (
+            loss_regression_total_test,
+            loss_reconstruction_total_test,
+            loss_kl_total_test,
+        )
+
 
 if __name__ == "__main__":
     torch.manual_seed(1998)
@@ -756,11 +753,10 @@ if __name__ == "__main__":
     # hyperparameters
     project = "my-awesome-project_cho_academic222222222"
     name_subset = "FD001"
-    dataloader_train = None
-    dataloader_test = None
-    dataloader_test_final = None
+    dataset_train = None
+    dataset_test = None
+    dataset_test_final = None
     model = None
-    dictionary_model = None
     window_size = 30
     hop_size = 1
     normalize_x = True
@@ -778,7 +774,7 @@ if __name__ == "__main__":
     lr = 0.001
     lamda_vae = 2
     lamda_combine = 1
-    epochs = 100
+    epochs = 5
     focus = "reg"  # "reg", "vae", or None
     cv = False
     save_plot = True
@@ -790,11 +786,9 @@ if __name__ == "__main__":
     lllc = LifeLongLearningCMAPSS(name_subset=name_subset)
     lllc.regression_and_reconstruct(
         project=project,
-        dataloader_train=dataloader_train,
-        dataloader_test=dataloader_test,
-        dataloader_test_final=dataloader_test_final,
-        model=model,
-        dictionary_model=dictionary_model,
+        dataset_train=dataset_train,
+        dataset_test=dataset_test,
+        dataset_test_final=dataset_test_final,
         window_size=window_size,
         hop_size=hop_size,
         normalize_x=normalize_x,
