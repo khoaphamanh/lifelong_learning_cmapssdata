@@ -68,7 +68,7 @@ class CrossValidation(LifeLongLearningCMAPSS):
         ):
 
             # create subset based on indices train and indices val
-            dataset_train = Subset(dataset_train, indices_train)
+            dataset_train_train = Subset(dataset_train, indices_train)
             dataset_val = Subset(dataset_train, indices_val)
 
             # regression_and_reconstruct
@@ -78,7 +78,7 @@ class CrossValidation(LifeLongLearningCMAPSS):
                 loss_kl_total_val,
             ) = self.regression_and_reconstruct(
                 project=project,
-                dataset_train=dataset_train,
+                dataset_train=dataset_train_train,
                 dataset_test=dataset_val,
                 dataset_test_final=None,
                 window_size=window_size,
@@ -144,7 +144,9 @@ def objective(trial: optuna.trial.Trial):
     lr = trial.suggest_float(name="lr", low=0.000001, high=0.1, log=True)
     wd = trial.suggest_float(name="wd", low=0.000001, high=0.1, log=True)
     lamda_vae = trial.suggest_float(name="lamda_vae", low=0.0, high=1000, step=0.01)
-    lamda_combine = trial.suggest_float(name="lamda_vae", low=0.0, high=1000, step=0.01)
+    lamda_combine = trial.suggest_float(
+        name="lamda_combine", low=0.0, high=1000, step=0.01
+    )
 
     # fix hyperparamters
     project = f"cmapss_{name_subset}"
@@ -237,18 +239,26 @@ if __name__ == "__main__":
     elif args.name_subset == 4:
         name_subset = "FD004"
 
+    print("name_subset:", name_subset)
+
     # path to sqlite database
     path_models_directory = os.path.dirname(os.path.abspath(__file__))
-    path_hpo_name_data_directory = os.path.join(
-        path_models_directory, "pretrained_model", name_subset
+    path_cv_name_data_directory = os.path.join(
+        path_models_directory, "pretrained_models", name_subset
     )
-    os.makedirs(path_hpo_name_data_directory, exist_ok=True)
+    os.makedirs(path_cv_name_data_directory, exist_ok=True)
     db_hpo = "cv.db"
-    path_db_hpo = os.path.join(path_hpo_name_data_directory, db_hpo)
+    path_db_hpo = os.path.join(path_cv_name_data_directory, db_hpo)
     db_hpo_sqlite = f"sqlite:///{path_db_hpo}"
 
+    # # create out_txt directory for slurm
+    # path_out_txt = path_cv_name_data_directory = os.path.join(
+    #     path_models_directory, "out_txt"
+    # )
+    # os.makedirs(name=path_out_txt, exist_ok=True)
+
     # path csv optuna
-    path_csv_hpo = os.path.join(path_hpo_name_data_directory, f"cv_{name_subset}.csv")
+    path_csv_cv = os.path.join(path_cv_name_data_directory, f"cv_{name_subset}.csv")
 
     # sampler, directions and pruner in optuna
     population_size = 50
@@ -262,7 +272,7 @@ if __name__ == "__main__":
     # create or load a exist study
     study_name = f"cv_{name_subset}"
     study = optuna.create_study(
-        direction="minimize",
+        directions=directions,
         study_name=study_name,
         storage=db_hpo_sqlite,
         load_if_exists=True,
@@ -271,7 +281,7 @@ if __name__ == "__main__":
 
     # export db optuna to csv
     df_trials = study.trials_dataframe()
-    df_trials.to_csv(path_csv_hpo, index=False)
+    df_trials.to_csv(path_csv_cv, index=False)
 
     # run trials if number of successed trials < n_trials
     complete_trials = study.get_trials(
