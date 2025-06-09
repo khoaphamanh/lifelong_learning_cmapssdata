@@ -19,6 +19,7 @@ class Preprocessing:
 
         # path
         self.path_data_directory = os.path.dirname(os.path.abspath(__file__))
+        self.path_mother_directory = os.path.dirname(self.path_data_directory)
         self.path_cmapss_directory = os.path.join(
             self.path_data_directory, self.name_data
         )
