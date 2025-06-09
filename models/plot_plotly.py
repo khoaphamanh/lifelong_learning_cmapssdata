@@ -185,8 +185,8 @@ class PlotPlotly:
         # Update layout
         fig.update_layout(
             title_text="Loss Train and Test",
-            height=600,
-            width=800,
+            # height=600,
+            # width=800,
             showlegend=True,
             template="plotly_white",
         )
@@ -306,8 +306,8 @@ class PlotPlotly:
         # Update layout
         fig.update_layout(
             title_text="RUL Predictions",
-            height=600,
-            width=800,
+            # height=600,
+            # width=800,
             showlegend=True,
             template="plotly_white",
         )
@@ -468,8 +468,8 @@ class PlotPlotly:
         # Update layout
         fig.update_layout(
             title_text="z",
-            height=600,
-            width=800,
+            # height=600,
+            # width=800,
             showlegend=True,
             template="plotly_white",
         )

@@ -459,18 +459,18 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             )
             summary(model)
 
-        def random_downsample_dataset(dataset, subset_size):
-            # Make sure subset_size does not exceed dataset length
-            subset_size = min(subset_size, len(dataset))
-            # Generate random permutation of indices
-            indices = torch.randperm(len(dataset))[:subset_size]
-            # Create a Subset
-            return Subset(dataset, indices)
+        # def random_downsample_dataset(dataset, subset_size):
+        #     # Make sure subset_size does not exceed dataset length
+        #     subset_size = min(subset_size, len(dataset))
+        #     # Generate random permutation of indices
+        #     indices = torch.randperm(len(dataset))[:subset_size]
+        #     # Create a Subset
+        #     return Subset(dataset, indices)
 
-        dataset_train = random_downsample_dataset(
-            dataset=dataset_train, subset_size=100
-        )
-        dataset_test = random_downsample_dataset(dataset=dataset_test, subset_size=100)
+        # dataset_train = random_downsample_dataset(
+        #     dataset=dataset_train, subset_size=100
+        # )
+        # dataset_test = random_downsample_dataset(dataset=dataset_test, subset_size=100)
 
         # dataloader
         dataloader_train = DataLoader(
@@ -697,7 +697,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             )
             # fig_rul_prediction.show()
             # log the plots
-            print("fig_rul_prediction data:", fig_rul_prediction.data)
+            # print("fig_rul_prediction data:", fig_rul_prediction.data)
 
             if wandb.run is not None:
                 # log_dict_plot = {
