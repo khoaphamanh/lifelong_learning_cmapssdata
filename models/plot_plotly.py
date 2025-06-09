@@ -185,8 +185,10 @@ class PlotPlotly:
         # Update layout
         fig.update_layout(
             title_text="Loss Train and Test",
-            height=800,
+            height=600,
+            width=800,
             showlegend=True,
+            template="plotly_white",
         )
         fig.update_xaxes(title_text="Epochs")
         fig.update_yaxes(title_text="Loss")
@@ -304,8 +306,10 @@ class PlotPlotly:
         # Update layout
         fig.update_layout(
             title_text="RUL Predictions",
-            height=800,
+            height=600,
+            width=800,
             showlegend=True,
+            template="plotly_white",
         )
         fig.update_xaxes(title_text="Index")
         fig.update_yaxes(title_text="RUL")
@@ -459,6 +463,15 @@ class PlotPlotly:
             array_z=array_z_test,
             row=2,
             col=1,
+        )
+
+        # Update layout
+        fig.update_layout(
+            title_text="z",
+            height=600,
+            width=800,
+            showlegend=True,
+            template="plotly_white",
         )
 
         return fig
