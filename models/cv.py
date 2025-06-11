@@ -230,7 +230,7 @@ class HyperparameterOptimization(CrossValidation):
         # path database .db file
         self.db_hpo = "cv.db"
         self.path_db_hpo = os.path.join(self.path_cv_name_data_directory, self.db_hpo)
-        self.path_db_hpo_sqlite = f"sqlite:///{path_db_hpo}"
+        self.path_db_hpo_sqlite = f"sqlite:///{self.path_db_hpo}"
 
         # path csv optuna
         self.path_csv_cv = os.path.join(
@@ -245,7 +245,7 @@ class HyperparameterOptimization(CrossValidation):
         self.study_name = f"cv_{name_subset}"
         self.study = optuna.create_study(
             directions=directions,
-            study_name=study_name,
+            study_name=self.study_name,
             storage=self.path_db_hpo_sqlite,
             load_if_exists=True,
             sampler=sampler,
@@ -326,10 +326,6 @@ class HyperparameterOptimization(CrossValidation):
 # run this script
 if __name__ == "__main__":
 
-    # set the seed
-    seed = 1998
-    set_random_seed(seed=seed)
-
     # argparse
     parser = argparse.ArgumentParser(description="Choose data name, to perform HPO")
     parser.add_argument(
@@ -354,75 +350,13 @@ if __name__ == "__main__":
 
     print("name_subset:", name_subset)
 
-    # path to sqlite database
-    path_models_directory = os.path.dirname(os.path.abspath(__file__))
-    path_cv_name_data_directory = os.path.join(
-        path_models_directory, "pretrained_models", name_subset
-    )
-    os.makedirs(path_cv_name_data_directory, exist_ok=True)
-    db_hpo = "cv.db"
-    path_db_hpo = os.path.join(path_cv_name_data_directory, db_hpo)
-    db_hpo_sqlite = f"sqlite:///{path_db_hpo}"
-
-    # path csv optuna
-    path_csv_cv = os.path.join(path_cv_name_data_directory, f"cv_{name_subset}.csv")
-
-    # sampler, directions and pruner in optuna
-    population_size = 50
+    # hpo
     n_trials = 100
-    directions = ["minimize", "minimize", "minimize"]
-    sampler = optuna.samplers.NSGAIISampler(
-        seed=seed,
-        population_size=population_size,
+    population_size = 50
+    hpo = HyperparameterOptimization(
+        name_subset=name_subset, n_trials=n_trials, population_size=population_size
     )
+    set_random_seed(seed=hpo.seed)
 
-    # create or load a exist study
-    study_name = f"cv_{name_subset}"
-    study = optuna.create_study(
-        directions=directions,
-        study_name=study_name,
-        storage=db_hpo_sqlite,
-        load_if_exists=True,
-        sampler=sampler,
-    )
-
-    # export db optuna to csv
-    df_trials = study.trials_dataframe()
-    df_trials.to_csv(path_csv_cv, index=False)
-
-    # run trials if number of successed trials < n_trials
-    complete_trials = study.get_trials(
-        deepcopy=False,
-        states=[optuna.trial.TrialState.COMPLETE, optuna.trial.TrialState.PRUNED],
-    )
-    if len(complete_trials) < n_trials:
-
-        # check if the last trial is failed
-        if len(complete_trials) > 0 and study.trials[-1].state in [
-            optuna.trial.TrialState.FAIL,
-            optuna.trial.TrialState.RUNNING,
-        ]:
-            failed_trial_params = study.trials[-1].params
-            study.enqueue_trial(failed_trial_params)
-
-        # run trials
-        study.optimize(objective, n_trials=n_trials)
-
-    else:
-        # Report best hyperparameters
-        print("=" * 80)
-        print("Best Hyperparameters:")
-        print("=" * 80)
-
-        for i, trial in enumerate(study.best_trials):
-            print(f"\nPareto Trial #{i+1}")
-            print(
-                f"Values: Regression Loss = {trial.values[0]:.4f}, Reconstruction Loss = {trial.values[1]:.4f}, KL Loss = {trial.values[2]:.4f}"
-            )
-            print("Hyperparameters:")
-            for key, value in trial.params.items():
-                print(f"  {key}: {value}")
-
-        print("=" * 80)
-        print(f"Number of Pareto optimal solutions: {len(study.best_trials)}")
-        print("=" * 80)
+    # perform the hpo
+    hpo.optimize()
