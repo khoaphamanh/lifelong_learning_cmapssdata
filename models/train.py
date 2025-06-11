@@ -8,6 +8,7 @@ from torch.utils.data import DataLoader, Subset
 from torchinfo import summary
 from plot_plotly import PlotPlotly
 import wandb
+import optuna
 
 # add path from data preprocessing in data directory
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -195,6 +196,8 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             n_instances = dictionary_model[f"n_instances_{kind_data}"]
             cv = dictionary_model["cv"]
             trial = dictionary_model["trial"]
+            epochs = dictionary_model["epochs"]
+            index_split = dictionary_model["index_split"]
 
             # saved array
             array_engines = np.empty(shape=(n_instances))
@@ -292,6 +295,19 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
 
             loss_combined_total = loss_combined_total / len(dataloader)
 
+            # prunning
+            if cv and training_mode == True and focus == "reg":
+                trial.report(loss_regression_total, step=epochs * index_split + ep)
+                if trial.should_prune() or np.isnan(loss_regression_total):
+                    print(
+                        f"trial {trial.number} prunned at split {index_split} epoch {ep}"
+                    )
+
+                    # finish the wandb run
+                    wandb.finish()
+
+                    raise optuna.exceptions.TrialPruned()
+
             # report the loss to wandb
             if wandb.run is not None:
                 kind_data = "val" if kind_data == "test" and cv else kind_data
@@ -357,6 +373,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         wd=0.001,
         epochs=20,
         cv=False,
+        focus=None,
         index_split=None,
         n_splits=None,
         trial=None,
@@ -389,6 +406,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             d_z=d_z,
             epochs=epochs,
             cv=cv,
+            focus=focus,
             index_split=index_split,
             n_splits=n_splits,
             trial=trial,
@@ -505,6 +523,8 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             seq_length=window_size,
             d_z=d_z,
         )
+        if not cv:
+            summary(model)
 
         # dataloader
         dataloader_train = DataLoader(
@@ -544,6 +564,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             lr=lr,
             wd=wd,
             epochs=epochs,
+            focus=focus,
             d_z=d_z,
             cv=cv,
             index_split=index_split,
@@ -673,6 +694,8 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                     kind_data="test_final",
                     focus=focus,
                 )
+            else:
+                loss_rmse_total_final_test = None
 
             # append the loss to the lists
             list_loss_combined_train.append(loss_combined_total_train)
@@ -708,6 +731,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 array_y_pred_test=array_y_pred_test,
                 array_y_true_test=array_y_true_test,
                 array_z_test=array_z_test,
+                cv=cv,
             )
 
             # plot z_
@@ -721,6 +745,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 array_y_pred_test=array_y_pred_test,
                 array_y_true_test=array_y_true_test,
                 array_z_test=array_z__test,
+                cv=cv,
             )
 
             # plot rul predictions
@@ -731,26 +756,23 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 array_y_true_test=array_y_true_test,
                 array_engines_train=array_engines_train,
                 array_engines_test=array_engines_test,
+                cv=cv,
+                loss_rmse_total_train=loss_rmse_total_train,
+                loss_rmse_total_test=loss_rmse_total_test,
+                loss_rmse_total_final_test=loss_rmse_total_final_test,
             )
-            # fig_rul_prediction.show()
-            # log the plots
-            # print("fig_rul_prediction data:", fig_rul_prediction.data)
 
             if wandb.run is not None:
-                # log_dict_plot = {
-                #     "fig/z": wandb.Plotly(fig_z),
-                #     "fig/z_": wandb.Plotly(fig_z_),
-                #     "fig/rul_predictions": wandb.Plotly(fig_rul_prediction),
-                # }
-                # wandb.log(log_dict_plot, step=ep)
-                wandb.log({"fig/z": wandb.Plotly(fig_z)}, step=ep)
-                wandb.log({"fig/z_": wandb.Plotly(fig_z_)}, step=ep)
-                wandb.log(
-                    {
-                        "fig/rul_predictions": wandb.Plotly(fig_rul_prediction),
-                    },
-                    step=ep,
-                )
+                log_dict_plot = {
+                    "fig/z": wandb.Image(fig_z) if cv else wandb.Plotly(fig_z),
+                    "fig/z_": wandb.Image(fig_z_) if cv else wandb.Plotly(fig_z_),
+                    "fig/rul_predictions": (
+                        wandb.Image(fig_rul_prediction)
+                        if cv
+                        else wandb.Plotly(fig_rul_prediction)
+                    ),
+                }
+                wandb.log(log_dict_plot, step=ep)
 
         # plot losses and rul prediction
         fig_loss = self.plot_loss_train_test(
@@ -767,9 +789,12 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             list_loss_reconstruction_test=list_loss_reconstruction_test,
             list_loss_kl_train=list_loss_kl_train,
             list_loss_kl_test=list_loss_kl_test,
+            cv=cv,
         )
         if wandb.run is not None:
-            wandb.log({"fig/loss": wandb.Plotly(fig_loss)})
+            wandb.log(
+                {"fig/loss": wandb.Image(fig_loss) if cv else wandb.Plotly(fig_loss)}
+            )
 
         if save_plot:
             self.save_plot(fig=fig_z, name_plot="plot_z")
@@ -800,7 +825,7 @@ if __name__ == "__main__":
     torch.manual_seed(1998)
 
     # hyperparameters
-    project = "my-awesome-project_cho_academic222222222"
+    project = None  # "my-awesome-project_cho_academic222222222"
     name_subset = "FD001"
     dataset_train = None
     dataset_test = None
@@ -815,17 +840,17 @@ if __name__ == "__main__":
     d_ff = 32
     p_drop = 0.1
     d_regressor = 1
-    n_layers_encoder = 1
-    n_layers_decoder = 1
-    compress_value_layer = False
+    n_layers_encoder = 2
+    n_layers_decoder = 2
+    compress_value_layer = True
     embeding_extended = 32
-    d_z = 3
+    d_z = 2
     lr = 0.001
-    wd = 0.0001
+    wd = 0.001
     lamda_vae = 2
     lamda_combine = 1
-    epochs = 5
-    print_out = (False,)
+    epochs = 1
+    print_out = True
     focus = "reg"  # "reg", "vae", or None
     cv = False
     save_plot = True
@@ -860,6 +885,7 @@ if __name__ == "__main__":
         lamda_combine=lamda_combine,
         epochs=epochs,
         focus=focus,
+        print_out=print_out,
         save_plot=save_plot,
         cv=cv,
         index_split=index_split,

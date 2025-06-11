@@ -2,6 +2,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import numpy as np
 import os
+from PIL import Image
 
 
 class PlotPlotly:
@@ -21,6 +22,9 @@ class PlotPlotly:
         self.path_models_directory = os.path.dirname(os.path.abspath(__file__))
         self.path_plots_directory = os.path.join(self.path_models_directory, "plots")
         os.makedirs(self.path_plots_directory, exist_ok=True)
+
+        self.height = 1000
+        self.width = 1400
 
     def count_and_indexing_engines(self, array_engines):
         """
@@ -43,6 +47,29 @@ class PlotPlotly:
         # path plot
         path_plot = os.path.join(self.path_plots_directory, f"{name_plot}.html")
         fig.write_html(path_plot)
+
+    def convert_plotly_to_png(self, fig):
+        """
+        plotly to png and load the image
+        """
+        # save the image
+        path_image = os.path.join(self.path_plots_directory, "figure.png")
+        fig.write_image(path_image)
+
+        # load the image
+        fig = Image.open(path_image)
+
+        # remove the local image
+        if os.path.exists(path_image):
+            os.remove(path_image)
+
+        return fig
+
+    def rmse(self, y_true, y_pred):
+        """
+        calculate the root mean square error
+        """
+        return np.sqrt(np.mean((y_true - y_pred) ** 2))
 
     def plot_loss_train_test_single_trace(
         self, fig, list_loss_train, list_loss_test, row, col, list_loss_final_test=None
@@ -116,6 +143,7 @@ class PlotPlotly:
         list_loss_reconstruction_test,
         list_loss_kl_train,
         list_loss_kl_test,
+        cv,
     ):
         """
         plot the loss train and test
@@ -185,13 +213,17 @@ class PlotPlotly:
         # Update layout
         fig.update_layout(
             title_text="Loss Train and Test",
-            # height=600,
-            # width=800,
+            height=self.height,
+            width=self.width,
             showlegend=True,
             template="plotly_white",
         )
         fig.update_xaxes(title_text="Epochs")
         fig.update_yaxes(title_text="Loss")
+
+        # png format for cv
+        if cv:
+            fig = self.convert_plotly_to_png(fig)
 
         return fig
 
@@ -272,6 +304,10 @@ class PlotPlotly:
         array_y_true_test,
         array_engines_train,
         array_engines_test,
+        cv,
+        loss_rmse_total_train,
+        loss_rmse_total_test,
+        loss_rmse_total_final_test=None,
     ):
         """
         plot the rul true and prediction
@@ -280,7 +316,9 @@ class PlotPlotly:
         fig = make_subplots(
             rows=1,
             cols=2,
-            subplot_titles=["RUL train", "RUL test"],
+            subplot_titles=(
+                ["RUL train", "RUL test"] if not cv else ["RUL train", "RUL val"]
+            ),
         )
 
         self.plot_rul_prediction_single_trace(
@@ -304,15 +342,24 @@ class PlotPlotly:
         )
 
         # Update layout
+        if not cv:
+            titel = f"RUL Predictions, RMSE Train {loss_rmse_total_train:.4f}, RMSE Test {loss_rmse_total_test:.4f}, RMSE Final {loss_rmse_total_final_test:.4f}"
+        else:
+            titel = f"RUL Predictions, RMSE Train {loss_rmse_total_train:.4f}, RMSE Val {loss_rmse_total_test:.4f}"
+
         fig.update_layout(
-            title_text="RUL Predictions",
-            # height=600,
-            # width=800,
+            title_text=titel,
+            height=self.height,
+            width=self.width,
             showlegend=True,
             template="plotly_white",
         )
         fig.update_xaxes(title_text="Index")
         fig.update_yaxes(title_text="RUL")
+
+        # png format for cv
+        if cv:
+            fig = self.convert_plotly_to_png(fig)
 
         return fig
 
@@ -325,11 +372,11 @@ class PlotPlotly:
         # engines
         engines = np.unique(array_engines)
 
-        # define the mode, colorscale position, lines based on d_z
+        # define settings
         mode = "markers"
         colorscale = "Viridis"
         line = dict(color="black")
-        x_colorbar = 1.15
+        x_colorbar = 1.25
         y_colorbar = 0.5
         len_colorbar = 1.05
         thickness_colorbar = 15
@@ -338,17 +385,17 @@ class PlotPlotly:
         cmax = 125
 
         # plot all engines in the same fig trace
-        for eng in engines:
+        for i, eng in enumerate(engines):
             # indices of each engine
             indices_engines = np.where(array_engines == eng)[0]
 
-            # indexing
+            # data selection
             array_engines_eng = array_engines[indices_engines]
             array_y_pred_eng = array_y_pred[indices_engines]
             array_y_true_eng = array_y_true[indices_engines]
             array_z_eng = array_z[indices_engines]
 
-            # create the scatter plot
+            # scatter data
             customdata = np.stack(
                 [array_engines_eng, array_y_true_eng, array_y_pred_eng], axis=-1
             )
@@ -358,7 +405,28 @@ class PlotPlotly:
             y = array_z_eng[:, 1]
             z = array_z_eng[:, 2] if d_z == 3 else None
 
-            # Add to fig trace
+            # one colorbar only for first engine
+            show_colorbar = i == 0
+
+            marker = dict(
+                size=5,
+                color=array_y_pred_eng,
+                colorscale=colorscale,
+                symbol=self.markers[int(eng % len(self.markers))],
+                cmin=cmin,
+                cmax=cmax,
+                showscale=show_colorbar,
+            )
+
+            if show_colorbar:
+                marker["colorbar"] = dict(
+                    title=titel_colorbar,
+                    x=x_colorbar,
+                    y=y_colorbar,
+                    len=len_colorbar,
+                    thickness=thickness_colorbar,
+                )
+
             if d_z == 3:
                 fig.add_trace(
                     go.Scatter3d(
@@ -366,21 +434,7 @@ class PlotPlotly:
                         y=y,
                         z=z,
                         mode=mode,
-                        marker=dict(
-                            size=5,
-                            color=array_y_pred_eng,
-                            colorscale=colorscale,
-                            symbol=self.markers[int(eng % len(self.markers))],
-                            cmin=cmin,
-                            cmax=cmax,
-                            colorbar=dict(
-                                title=titel_colorbar,
-                                x=x_colorbar,
-                                y=y_colorbar,
-                                len=len_colorbar,
-                                thickness=thickness_colorbar,
-                            ),
-                        ),
+                        marker=marker,
                         customdata=customdata,
                         line=line,
                         name=name,
@@ -395,21 +449,7 @@ class PlotPlotly:
                         x=x,
                         y=y,
                         mode=mode,
-                        marker=dict(
-                            size=5,
-                            color=array_y_pred_eng,
-                            colorscale=colorscale,
-                            symbol=self.markers[int(eng % len(self.markers))],
-                            cmin=cmin,
-                            cmax=cmax,
-                            colorbar=dict(
-                                title=titel_colorbar,
-                                x=x_colorbar,
-                                y=y_colorbar,
-                                len=len_colorbar,
-                                thickness=thickness_colorbar,
-                            ),
-                        ),
+                        marker=marker,
                         customdata=customdata,
                         line=line,
                         name=name,
@@ -430,6 +470,7 @@ class PlotPlotly:
         array_y_pred_test,
         array_y_true_test,
         array_z_test,
+        cv,
     ):
         """
         plot the z latent space for train and test
@@ -440,7 +481,7 @@ class PlotPlotly:
             rows=2,
             cols=1,
             specs=[[{"type": scatter}], [{"type": scatter}]],
-            subplot_titles=("Train z", "Test z"),
+            subplot_titles=("Train z", "Test z") if not cv else ("Train z", "Val z"),
         )
 
         # add trace
@@ -468,10 +509,14 @@ class PlotPlotly:
         # Update layout
         fig.update_layout(
             title_text="z",
-            # height=600,
-            # width=800,
+            height=self.height,
+            width=self.width,
             showlegend=True,
             template="plotly_white",
         )
+
+        # png format for cv
+        if cv:
+            fig = self.convert_plotly_to_png(fig)
 
         return fig

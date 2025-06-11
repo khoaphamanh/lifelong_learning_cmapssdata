@@ -8,6 +8,7 @@ from sklearn.model_selection import KFold
 from train import LifeLongLearningCMAPSS
 import optuna
 import argparse
+from functools import partial
 
 
 class CrossValidation(LifeLongLearningCMAPSS):
@@ -128,27 +129,33 @@ class CrossValidation(LifeLongLearningCMAPSS):
 
 
 # multiple objective function
-def objective(trial: optuna.trial.Trial):
+def objective(trial: optuna.trial.Trial, focus=None):
 
     # hyperparameters
-    num_heads = trial.suggest_categorical(name="num_heads", choices=[1, 2, 4, 8])
-    d_ff = trial.suggest_int(name="d_ff", low=8, high=128, step=1)
-    p_drop = trial.suggest_float(name="p_drop", low=0.00, high=0.99, step=0.01)
-    n_layers_encoder = trial.suggest_int(name="n_layers_encoder", low=1, high=8, step=1)
-    n_layers_decoder = trial.suggest_int(name="n_layers_decoder", low=1, high=8, step=1)
-    compress_value_layer = trial.suggest_categorical(
-        name="compress_value_layer", choices=[True, False]
+    num_heads = 2  # trial.suggest_categorical(name="num_heads", choices=[1, 2, 4, 8])
+    d_ff = trial.suggest_int(name="d_ff", low=8, high=128, step=8)
+    p_drop = trial.suggest_float(name="p_drop", low=0.01, high=0.99, step=0.01)
+    n_layers_encoder = (
+        2  # trial.suggest_int(name="n_layers_encoder", low=1, high=8, step=1)
     )
+    n_layers_decoder = (
+        2  # trial.suggest_int(name="n_layers_decoder", low=1, high=8, step=1)
+    )
+    compress_value_layer = True  # trial.suggest_categorical(
+    #     name="compress_value_layer", choices=[True, False]
+    # )
     embeding_extended = trial.suggest_categorical(
-        name="embeding_extende", choices=[16, 32, 64, 128]
+        name="embeding_#extende", choices=[16, 32, 64]
+    )  #  32
+    d_z = 2  # trial.suggest_int(name="d_z", low=2, high=3, step=1)
+    lr = trial.suggest_float(name="lr", low=0.00001, high=0.5, log=True)
+    wd = trial.suggest_float(name="wd", low=0.00001, high=0.5, log=True)
+    lamda_vae = (
+        1  # trial.suggest_float(name="lamda_vae", low=0.0, high=1000, step=0.01)
     )
-    d_z = trial.suggest_int(name="d_z", low=2, high=3, step=1)
-    lr = trial.suggest_float(name="lr", low=0.000001, high=0.1, log=True)
-    wd = trial.suggest_float(name="wd", low=0.000001, high=0.1, log=True)
-    lamda_vae = trial.suggest_float(name="lamda_vae", low=0.0, high=1000, step=0.01)
-    lamda_combine = trial.suggest_float(
-        name="lamda_combine", low=0.0, high=1000, step=0.01
-    )
+    lamda_combine = 1  # trial.suggest_float(
+    #     name="lamda_combine", low=0.0, high=1000, step=0.01
+    # )
 
     # fix hyperparamters
     project = f"cmapss_{name_subset}"
@@ -161,7 +168,6 @@ def objective(trial: optuna.trial.Trial):
     epochs = 100
     cv = True
     n_splits = 5
-    focus = None
     save_plot = False
     print_out = False
 
@@ -198,7 +204,20 @@ def objective(trial: optuna.trial.Trial):
         )
     )
 
-    return loss_regression_val, loss_reconstruction_val, loss_kl_val
+    # return based on focus
+    if focus == None:
+        return (
+            loss_regression_val,
+            loss_reconstruction_val,
+            loss_kl_val,
+        )
+    elif focus == "reg":
+        return loss_regression_val
+    elif focus == "vae":
+        return (
+            loss_reconstruction_val,
+            loss_kl_val,
+        )
 
 
 def set_random_seed(seed=42):
@@ -215,7 +234,7 @@ def set_random_seed(seed=42):
 
 
 class HyperparameterOptimization(CrossValidation):
-    def __init__(self, name_subset, directions, population_size, n_trials):
+    def __init__(self, name_subset):
         super().__init__(name_subset)
 
         # number of trials
@@ -237,20 +256,6 @@ class HyperparameterOptimization(CrossValidation):
             self.path_cv_name_data_directory, f"cv_{name_subset}.csv"
         )
 
-        # create or load a exist study
-        sampler = optuna.samplers.NSGAIISampler(
-            seed=self.seed,
-            population_size=population_size,
-        )
-        self.study_name = f"cv_{name_subset}"
-        self.study = optuna.create_study(
-            directions=directions,
-            study_name=self.study_name,
-            storage=self.path_db_hpo_sqlite,
-            load_if_exists=True,
-            sampler=sampler,
-        )
-
     def csv_study_export(
         self,
     ):
@@ -261,42 +266,75 @@ class HyperparameterOptimization(CrossValidation):
         df_trials = self.study.trials_dataframe()
         df_trials.to_csv(self.path_csv_cv, index=False)
 
-    def optimize(self):
+    def optimize(self, focus=None, population_size=50, n_trials=100):
         """
         optimize the HPO process
         """
+        # load sampler
+        if focus in [None, "vae"]:
+            sampler = optuna.samplers.NSGAIISampler(
+                seed=self.seed,
+                population_size=population_size,
+            )
+            directions = (
+                ["minimize", "minimize", "minimize"]
+                if focus == None
+                else ["minimize", "minimize"]
+            )
+            direction = None
+
+        elif focus == "reg":
+            sampler = optuna.samplers.TPESampler(seed=self.seed)
+            direction = "minimize"
+            directions = None
+
+        # load pruner
+        prunner = (
+            optuna.pruners.MedianPruner()
+        )  # n_min_trials=1, n_warmup_steps=1, n_startup_trials=1
+
+        study_name = f"cv_{name_subset}"
+        study = optuna.create_study(
+            directions=directions,
+            direction=direction,
+            study_name=study_name,
+            storage=self.path_db_hpo_sqlite,
+            load_if_exists=True,
+            sampler=sampler,
+            pruner=prunner,
+        )
+
+        # objective partial
+        objective_partial = partial(objective, focus=focus)
+
         # run trials if number of successed trials < n_trials
-        complete_trials = self.study.get_trials(
+        complete_trials = study.get_trials(
             deepcopy=False,
             states=[optuna.trial.TrialState.COMPLETE, optuna.trial.TrialState.PRUNED],
         )
         if len(complete_trials) < self.n_trials:
 
             # check if the last trial is failed
-            if len(complete_trials) > 0 and self.study.trials[-1].state in [
+            if len(complete_trials) > 0 and study.trials[-1].state in [
                 optuna.trial.TrialState.FAIL,
                 optuna.trial.TrialState.RUNNING,
             ]:
-                failed_trial_params = self.study.trials[-1].params
-                self.study.enqueue_trial(failed_trial_params)
+                failed_trial_params = study.trials[-1].params
+                study.enqueue_trial(failed_trial_params)
 
             # run trials
-            self.study.optimize(objective, n_trials=self.n_trials)
+            study.optimize(objective_partial, n_trials=n_trials)
 
         # Report summary
         print("=" * 80)
         print("Summary of HPO Trials:")
         print("=" * 80)
-        total_trials = len(self.study.trials)
+        total_trials = len(study.trials)
         completed_trials = len(
-            [
-                t
-                for t in self.study.trials
-                if t.state == optuna.trial.TrialState.COMPLETE
-            ]
+            [t for t in study.trials if t.state == optuna.trial.TrialState.COMPLETE]
         )
         pruned_trials = len(
-            [t for t in self.study.trials if t.state == optuna.trial.TrialState.PRUNED]
+            [t for t in study.trials if t.state == optuna.trial.TrialState.PRUNED]
         )
         print(f"Total Trials     : {total_trials}")
         print(f"Completed Trials : {completed_trials}")
@@ -307,7 +345,7 @@ class HyperparameterOptimization(CrossValidation):
         print("Best Hyperparameters:")
         print("=" * 80)
 
-        for i, trial in enumerate(self.study.best_trials):
+        for i, trial in enumerate(study.best_trials):
             print(f"\nPareto Trial #{i+1}")
             print(
                 f"Values: Regression Loss = {trial.values[0]:.4f}, "
@@ -319,7 +357,7 @@ class HyperparameterOptimization(CrossValidation):
                 print(f"  {key}: {value}")
 
         print("=" * 80)
-        print(f"Number of Pareto optimal solutions: {len(self.study.best_trials)}")
+        print(f"Number of Pareto optimal solutions: {len(study.best_trials)}")
         print("=" * 80)
 
 
@@ -336,6 +374,15 @@ if __name__ == "__main__":
         choices=[1, 2, 3, 4],
         default=1,
     )
+
+    parser.add_argument(
+        "-f",
+        "--focus",
+        type=str,
+        help="choose which loss to focus",
+        choices=["none", "reg", "vae"],
+        default="reg",
+    )
     args = parser.parse_args()
 
     # choice of the namesubset
@@ -348,15 +395,20 @@ if __name__ == "__main__":
     elif args.name_subset == 4:
         name_subset = "FD004"
 
+    if args.focus == "none":
+        focus = None
+    else:
+        focus = args.focus
+
     print("name_subset:", name_subset)
+    print("focus:", focus)
 
     # hpo
-    n_trials = 100
+    n_trials = 10
     population_size = 50
-    hpo = HyperparameterOptimization(
-        name_subset=name_subset, n_trials=n_trials, population_size=population_size
-    )
+    directions = ["minimize", "minimize", "minimize"]
+    hpo = HyperparameterOptimization(name_subset=name_subset)
     set_random_seed(seed=hpo.seed)
 
     # perform the hpo
-    hpo.optimize()
+    hpo.optimize(focus=focus, population_size=population_size, n_trials=n_trials)
