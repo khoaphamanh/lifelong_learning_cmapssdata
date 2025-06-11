@@ -36,6 +36,7 @@ class CrossValidation(LifeLongLearningCMAPSS):
         lamda_vae=1,
         lamda_combine=1,
         epochs=20,
+        print_out=False,
         focus=None,
         n_splits=5,
         trial=None,
@@ -100,6 +101,7 @@ class CrossValidation(LifeLongLearningCMAPSS):
                 lamda_vae=lamda_vae,
                 lamda_combine=lamda_combine,
                 epochs=epochs,
+                print_out=print_out,
                 focus=focus,
                 save_plot=save_plot,
                 cv=cv,
@@ -161,6 +163,7 @@ def objective(trial: optuna.trial.Trial):
     n_splits = 5
     focus = None
     save_plot = False
+    print_out = False
 
     # init the class
     cross_validation = CrossValidation(name_subset=name_subset)
@@ -186,6 +189,7 @@ def objective(trial: optuna.trial.Trial):
             lamda_vae=lamda_vae,
             lamda_combine=lamda_combine,
             epochs=epochs,
+            print_out=print_out,
             focus=focus,
             save_plot=save_plot,
             cv=cv,
@@ -208,6 +212,115 @@ def set_random_seed(seed=42):
         torch.backends.cudnn.benchmark = (
             False  # Disable CUDNN benchmarking for reproducibility
         )
+
+
+class HyperparameterOptimization(CrossValidation):
+    def __init__(self, name_subset, directions, population_size, n_trials):
+        super().__init__(name_subset)
+
+        # number of trials
+        self.n_trials = n_trials
+
+        # path prerained model
+        self.path_cv_name_data_directory = os.path.join(
+            self.path_models_directory, self.directory_pretrained_models, name_subset
+        )
+        os.makedirs(self.path_cv_name_data_directory, exist_ok=True)
+
+        # path database .db file
+        self.db_hpo = "cv.db"
+        self.path_db_hpo = os.path.join(self.path_cv_name_data_directory, self.db_hpo)
+        self.path_db_hpo_sqlite = f"sqlite:///{path_db_hpo}"
+
+        # path csv optuna
+        self.path_csv_cv = os.path.join(
+            self.path_cv_name_data_directory, f"cv_{name_subset}.csv"
+        )
+
+        # create or load a exist study
+        sampler = optuna.samplers.NSGAIISampler(
+            seed=self.seed,
+            population_size=population_size,
+        )
+        self.study_name = f"cv_{name_subset}"
+        self.study = optuna.create_study(
+            directions=directions,
+            study_name=study_name,
+            storage=self.path_db_hpo_sqlite,
+            load_if_exists=True,
+            sampler=sampler,
+        )
+
+    def csv_study_export(
+        self,
+    ):
+        """
+        export db optuna to csv
+        """
+        # export db optuna to csv
+        df_trials = self.study.trials_dataframe()
+        df_trials.to_csv(self.path_csv_cv, index=False)
+
+    def optimize(self):
+        """
+        optimize the HPO process
+        """
+        # run trials if number of successed trials < n_trials
+        complete_trials = self.study.get_trials(
+            deepcopy=False,
+            states=[optuna.trial.TrialState.COMPLETE, optuna.trial.TrialState.PRUNED],
+        )
+        if len(complete_trials) < self.n_trials:
+
+            # check if the last trial is failed
+            if len(complete_trials) > 0 and self.study.trials[-1].state in [
+                optuna.trial.TrialState.FAIL,
+                optuna.trial.TrialState.RUNNING,
+            ]:
+                failed_trial_params = self.study.trials[-1].params
+                self.study.enqueue_trial(failed_trial_params)
+
+            # run trials
+            self.study.optimize(objective, n_trials=self.n_trials)
+
+        # Report summary
+        print("=" * 80)
+        print("Summary of HPO Trials:")
+        print("=" * 80)
+        total_trials = len(self.study.trials)
+        completed_trials = len(
+            [
+                t
+                for t in self.study.trials
+                if t.state == optuna.trial.TrialState.COMPLETE
+            ]
+        )
+        pruned_trials = len(
+            [t for t in self.study.trials if t.state == optuna.trial.TrialState.PRUNED]
+        )
+        print(f"Total Trials     : {total_trials}")
+        print(f"Completed Trials : {completed_trials}")
+        print(f"Pruned Trials    : {pruned_trials}")
+        print("=" * 80)
+
+        # Report best hyperparameters
+        print("Best Hyperparameters:")
+        print("=" * 80)
+
+        for i, trial in enumerate(self.study.best_trials):
+            print(f"\nPareto Trial #{i+1}")
+            print(
+                f"Values: Regression Loss = {trial.values[0]:.4f}, "
+                f"Reconstruction Loss = {trial.values[1]:.4f}, "
+                f"KL Loss = {trial.values[2]:.4f}"
+            )
+            print("Hyperparameters:")
+            for key, value in trial.params.items():
+                print(f"  {key}: {value}")
+
+        print("=" * 80)
+        print(f"Number of Pareto optimal solutions: {len(self.study.best_trials)}")
+        print("=" * 80)
 
 
 # run this script
@@ -250,12 +363,6 @@ if __name__ == "__main__":
     db_hpo = "cv.db"
     path_db_hpo = os.path.join(path_cv_name_data_directory, db_hpo)
     db_hpo_sqlite = f"sqlite:///{path_db_hpo}"
-
-    # # create out_txt directory for slurm
-    # path_out_txt = path_cv_name_data_directory = os.path.join(
-    #     path_models_directory, "out_txt"
-    # )
-    # os.makedirs(name=path_out_txt, exist_ok=True)
 
     # path csv optuna
     path_csv_cv = os.path.join(path_cv_name_data_directory, f"cv_{name_subset}.csv")
