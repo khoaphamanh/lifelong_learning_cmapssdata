@@ -462,6 +462,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         lamda_vae=1,
         lamda_combine=1,
         epochs=20,
+        print_out=False,
         cv=False,
         index_split=None,
         n_splits=None,
@@ -613,7 +614,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 lamda_vae=lamda_vae,
                 lamda_combine=lamda_combine,
                 training_mode=True,
-                print_out=True,
+                print_out=print_out,
                 kind_data="train",
                 focus=focus,
             )
@@ -640,7 +641,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 lamda_vae=lamda_vae,
                 lamda_combine=lamda_combine,
                 training_mode=False,
-                print_out=True,
+                print_out=print_out,
                 kind_data="test",
                 focus=focus,
             )
@@ -668,7 +669,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                     lamda_vae=lamda_vae,
                     lamda_combine=lamda_combine,
                     training_mode=False,
-                    print_out=True,
+                    print_out=print_out,
                     kind_data="test_final",
                     focus=focus,
                 )
@@ -824,6 +825,7 @@ if __name__ == "__main__":
     lamda_vae = 2
     lamda_combine = 1
     epochs = 5
+    print_out = (False,)
     focus = "reg"  # "reg", "vae", or None
     cv = False
     save_plot = True
