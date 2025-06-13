@@ -9,6 +9,8 @@ from train import LifeLongLearningCMAPSS
 import optuna
 import argparse
 from functools import partial
+from torchinfo import summary
+from torch.utils.data import DataLoader
 
 
 class CrossValidation(LifeLongLearningCMAPSS):
@@ -129,79 +131,54 @@ class CrossValidation(LifeLongLearningCMAPSS):
 
 
 # multiple objective function
-def objective(trial: optuna.trial.Trial, focus=None):
+def objective(
+    trial: optuna.trial.Trial,
+    focus=None,
+    name_subset="FD001",
+):
 
-    # hyperparameters
-    num_heads = 2  # trial.suggest_categorical(name="num_heads", choices=[1, 2, 4, 8])
-    d_ff = trial.suggest_int(name="d_ff", low=8, high=128, step=8)
-    p_drop = trial.suggest_float(name="p_drop", low=0.01, high=0.99, step=0.01)
-    n_layers_encoder = (
-        2  # trial.suggest_int(name="n_layers_encoder", low=1, high=8, step=1)
-    )
-    n_layers_decoder = (
-        2  # trial.suggest_int(name="n_layers_decoder", low=1, high=8, step=1)
-    )
-    compress_value_layer = True  # trial.suggest_categorical(
-    #     name="compress_value_layer", choices=[True, False]
-    # )
-    embeding_extended = trial.suggest_categorical(
-        name="embeding_#extende", choices=[16, 32, 64]
-    )  #  32
-    d_z = 2  # trial.suggest_int(name="d_z", low=2, high=3, step=1)
-    lr = trial.suggest_float(name="lr", low=0.00001, high=0.5, log=True)
-    wd = trial.suggest_float(name="wd", low=0.00001, high=0.5, log=True)
-    lamda_vae = (
-        1  # trial.suggest_float(name="lamda_vae", low=0.0, high=1000, step=0.01)
-    )
-    lamda_combine = 1  # trial.suggest_float(
-    #     name="lamda_combine", low=0.0, high=1000, step=0.01
-    # )
+    # tunned hyperparameters
+    tuned_params = {
+        "d_ff": trial.suggest_int(name="d_ff", low=8, high=128, step=8),
+        "p_drop": trial.suggest_float(name="p_drop", low=0.01, high=0.99, step=0.01),
+        "embeding_extended": trial.suggest_categorical(
+            name="embeding_extended", choices=[16, 32, 64]
+        ),
+        "lr": trial.suggest_float(name="lr", low=0.00001, high=0.5, log=True),
+        "wd": trial.suggest_float(name="wd", low=0.00001, high=0.5, log=True),
+    }
 
-    # fix hyperparamters
-    project = f"cmapss_{name_subset}"
-    window_size = 30
-    hop_size = 1
-    normalize_x = True
-    normalize_y = False
-    batch_size = 256
-    d_regressor = 1
-    epochs = 100
-    cv = True
-    n_splits = 5
-    save_plot = False
-    print_out = False
+    # fixed hyperparamters
+    fixed_params = {
+        "project": f"cmapss_{name_subset}",
+        "window_size": 30,
+        "hop_size": 1,
+        "normalize_x": True,
+        "normalize_y": False,
+        "batch_size": 256,
+        "d_regressor": 1,
+        "epochs": 100,
+        "cv": True,
+        "n_splits": 5,
+        "print_out": False,
+        "save_plot": False,
+        "focus": focus,
+        "name_subset": name_subset,
+        "num_heads": 2,
+        "n_layers_encoder": 2,
+        "n_layers_decoder": 2,
+        "compress_value_layer": True,
+        "d_z": 2,
+        "lamda_vae": 1,
+        "lamda_combine": 1,
+        "trial": trial,
+    }
 
     # init the class
+    params = {**fixed_params, **tuned_params}
     cross_validation = CrossValidation(name_subset=name_subset)
     loss_regression_val, loss_reconstruction_val, loss_kl_val = (
-        cross_validation.cross_validation(
-            project=project,
-            window_size=window_size,
-            hop_size=hop_size,
-            normalize_x=normalize_x,
-            normalize_y=normalize_y,
-            batch_size=batch_size,
-            num_heads=num_heads,
-            d_ff=d_ff,
-            p_drop=p_drop,
-            n_layers_encoder=n_layers_encoder,
-            n_layers_decoder=n_layers_decoder,
-            embeding_extended=embeding_extended,
-            compress_value_layer=compress_value_layer,
-            d_regressor=d_regressor,
-            lr=lr,
-            wd=wd,
-            d_z=d_z,
-            lamda_vae=lamda_vae,
-            lamda_combine=lamda_combine,
-            epochs=epochs,
-            print_out=print_out,
-            focus=focus,
-            save_plot=save_plot,
-            cv=cv,
-            n_splits=n_splits,
-            trial=trial,
-        )
+        cross_validation.cross_validation(**params)
     )
 
     # return based on focus
@@ -234,11 +211,17 @@ def set_random_seed(seed=42):
 
 
 class HyperparameterOptimization(CrossValidation):
-    def __init__(self, name_subset):
+    def __init__(
+        self,
+        name_subset,
+        focus=None,
+        n_trials=100,
+    ):
         super().__init__(name_subset)
 
         # number of trials
         self.n_trials = n_trials
+        self.focus = focus
 
         # path prerained model
         self.path_cv_name_data_directory = os.path.join(
@@ -256,25 +239,10 @@ class HyperparameterOptimization(CrossValidation):
             self.path_cv_name_data_directory, f"cv_{name_subset}.csv"
         )
 
-    def csv_study_export(
-        self,
-    ):
-        """
-        export db optuna to csv
-        """
-        # export db optuna to csv
-        df_trials = self.study.trials_dataframe()
-        df_trials.to_csv(self.path_csv_cv, index=False)
-
-    def optimize(self, focus=None, population_size=50, n_trials=100):
-        """
-        optimize the HPO process
-        """
         # load sampler
         if focus in [None, "vae"]:
             sampler = optuna.samplers.NSGAIISampler(
                 seed=self.seed,
-                population_size=population_size,
             )
             directions = (
                 ["minimize", "minimize", "minimize"]
@@ -289,12 +257,11 @@ class HyperparameterOptimization(CrossValidation):
             directions = None
 
         # load pruner
-        prunner = (
-            optuna.pruners.MedianPruner()
-        )  # n_min_trials=1, n_warmup_steps=1, n_startup_trials=1
+        prunner = optuna.pruners.MedianPruner()
 
+        # load study
         study_name = f"cv_{name_subset}"
-        study = optuna.create_study(
+        self.study = optuna.create_study(
             directions=directions,
             direction=direction,
             study_name=study_name,
@@ -304,37 +271,246 @@ class HyperparameterOptimization(CrossValidation):
             pruner=prunner,
         )
 
+    def csv_study_export(
+        self,
+    ):
+        """
+        export db optuna to csv
+        """
+        # export db optuna to csv
+        df_trials = self.study.trials_dataframe()
+        df_trials.to_csv(self.path_csv_cv, index=False)
+
+    def optimize(self):
+        """
+        optimize the HPO process
+        """
         # objective partial
-        objective_partial = partial(objective, focus=focus)
+        objective_partial = partial(
+            objective, focus=self.focus, name_subset=self.name_subset
+        )
 
         # run trials if number of successed trials < n_trials
-        complete_trials = study.get_trials(
+        complete_trials = self.study.get_trials(
             deepcopy=False,
             states=[optuna.trial.TrialState.COMPLETE, optuna.trial.TrialState.PRUNED],
         )
         if len(complete_trials) < self.n_trials:
 
             # check if the last trial is failed
-            if len(complete_trials) > 0 and study.trials[-1].state in [
+            if len(complete_trials) > 0 and self.study.trials[-1].state in [
                 optuna.trial.TrialState.FAIL,
                 optuna.trial.TrialState.RUNNING,
             ]:
-                failed_trial_params = study.trials[-1].params
-                study.enqueue_trial(failed_trial_params)
+                failed_trial_params = self.study.trials[-1].params
+                self.study.enqueue_trial(failed_trial_params)
 
             # run trials
-            study.optimize(objective_partial, n_trials=n_trials)
+            self.study.optimize(objective_partial, n_trials=self.n_trials)
+
+        # report the hpo process
+        self.report_hpo()
+
+    def final_test(self):
+        """
+        apply the final test, k best model from cv to
+
+
+
+        this code only for case focus reg
+        """
+        # fix hyperparamters
+        # fixed_params = {
+        #     "project": f"cmapss_{name_subset}",
+        #     "window_size": 30,
+        #     "hop_size": 1,
+        #     "normalize_x": True,
+        #     "normalize_y": False,
+        #     "batch_size": 256,
+        #     "d_regressor": 1,
+        #     "epochs": 100,
+        #     "cv": True,
+        #     "n_splits": 5,
+        #     "print_out": False,
+        #     "save_plot": False,
+        #     "focus": focus,
+        #     "name_subset": name_subset,
+        #     "num_heads": 2,
+        #     "n_layers_encoder": 2,
+        #     "n_layers_decoder": 2,
+        #     "compress_value_layer": True,
+        #     "d_z": 2,
+        #     "lamda_vae": 1,
+        #     "lamda_combine": 1,
+        #     "trial": None,
+        # }
+
+        project = f"cmapss_{self.name_subset}"
+        window_size = 30
+        hop_size = 1
+        normalize_x = True
+        normalize_y = False
+        batch_size = 256
+        d_regressor = 1
+        epochs = 100
+        ######
+        cv = False
+        ######
+        n_splits = 5
+        print_out = False
+        save_plot = False
+        focus = self.focus
+        name_subset = self.name_subset
+        num_heads = 2
+        n_layers_encoder = 2
+        n_layers_decoder = 2
+        compress_value_layer = True
+        d_z = 2
+        lamda_vae = 1
+        lamda_combine = 1
+        trial = None
+
+        # best trial
+        best_trial = self.study.best_trial
+        best_hyperparameters = best_trial.params
+        best_trial_number = best_trial.number
+
+        dataset_train, dataset_test, dataset_test_final = self.load_data(
+            window_size=window_size,
+            hop_size=hop_size,
+            normalize_x=normalize_x,
+            normalize_y=normalize_y,
+        )
+        dataloader_test_final = DataLoader(
+            dataset=dataset_test_final, batch_size=batch_size, shuffle=True
+        )
+        # load model
+        d_model = dataset_test_final.tensors[0].shape[-1]
+
+        d_model = d_model - 1
+        model = self.load_model(
+            compress_value_layer=compress_value_layer,
+            embeding_extended=best_hyperparameters["embeding_#extende"],
+            d_model=d_model,
+            num_heads=num_heads,
+            d_ff=best_hyperparameters["d_ff"],
+            p_drop=best_hyperparameters["p_drop"],
+            n_layers_encoder=n_layers_encoder,
+            n_layers_decoder=n_layers_decoder,
+            d_regressor=d_regressor,
+            seq_length=window_size,
+            d_z=d_z,
+        )
+        if not cv:
+            summary(model)
+
+        # get the path pretrained model
+        best_pretrained_models = [
+            i
+            for i in os.listdir(self.path_pretrained_models_name_subset)
+            if f"trial_{best_trial_number}" in i
+        ]
+        path_best_pretrained_models = [
+            os.path.join(self.path_pretrained_models_name_subset, i)
+            for i in best_pretrained_models
+        ]
+
+        # evalulate final test
+        list_loss_rmse_final_test = []
+
+        for path in path_best_pretrained_models:
+
+            # load dictionary dict and state_dict
+            torch.serialization.add_safe_globals([optuna.trial._trial.Trial])
+            saved_file = torch.load(path, map_location=self.device, weights_only=False)
+            dictionary_model = self.prepair_before_training(
+                dataset_train=dataset_train,
+                dataset_test=dataset_test,
+                dataset_test_final=dataset_test_final,
+                model=model,
+                d_model=d_model,
+                window_size=window_size,
+                hop_size=hop_size,
+                normalize_x=normalize_x,
+                normalize_y=normalize_y,
+                batch_size=batch_size,
+                num_heads=num_heads,
+                d_ff=best_hyperparameters["d_ff"],
+                p_drop=best_hyperparameters["p_drop"],
+                n_layers_encoder=n_layers_encoder,
+                n_layers_decoder=n_layers_decoder,
+                compress_value_layer=compress_value_layer,
+                embeding_extended=best_hyperparameters["embeding_#extende"],
+                d_regressor=d_regressor,
+                lamda_vae=lamda_vae,
+                lamda_combine=lamda_combine,
+                lr=best_hyperparameters["lr"],
+                wd=best_hyperparameters["wd"],
+                epochs=epochs,
+                focus=focus,
+                d_z=d_z,
+                cv=cv,
+                index_split=None,
+                n_splits=n_splits,
+                trial=trial,
+            )
+
+            state_dict = saved_file["state_dict"]
+
+            # load state dict to model
+            model.load_state_dict(state_dict=state_dict)
+            (
+                _,
+                _,
+                _,
+                _,
+                _,
+                _,
+                _,
+                loss_rmse_total_final_test,
+                _,
+                _,
+                _,
+            ) = self.iteration_loop(
+                model=model,
+                dataloader=dataloader_test_final,
+                optimizer=None,
+                ep=None,
+                dictionary_model=dictionary_model,
+                lamda_vae=lamda_vae,
+                lamda_combine=lamda_combine,
+                training_mode=False,
+                print_out=print_out,
+                kind_data="test_final",
+                focus=focus,
+            )
+
+            # append to list
+            list_loss_rmse_final_test.append(loss_rmse_total_final_test)
+
+        return np.mean(list_loss_rmse_final_test)
+
+    def report_hpo(self):
+        """
+        report the best trials and hyperparameters
+        """
+        # export the csv
+        self.csv_study_export()
 
         # Report summary
         print("=" * 80)
         print("Summary of HPO Trials:")
         print("=" * 80)
-        total_trials = len(study.trials)
+        total_trials = len(self.study.trials)
         completed_trials = len(
-            [t for t in study.trials if t.state == optuna.trial.TrialState.COMPLETE]
+            [
+                t
+                for t in self.study.trials
+                if t.state == optuna.trial.TrialState.COMPLETE
+            ]
         )
         pruned_trials = len(
-            [t for t in study.trials if t.state == optuna.trial.TrialState.PRUNED]
+            [t for t in self.study.trials if t.state == optuna.trial.TrialState.PRUNED]
         )
         print(f"Total Trials     : {total_trials}")
         print(f"Completed Trials : {completed_trials}")
@@ -344,20 +520,43 @@ class HyperparameterOptimization(CrossValidation):
         # Report best hyperparameters
         print("Best Hyperparameters:")
         print("=" * 80)
+        print("=" * 80)
 
-        for i, trial in enumerate(study.best_trials):
-            print(f"\nPareto Trial #{i+1}")
-            print(
-                f"Values: Regression Loss = {trial.values[0]:.4f}, "
-                f"Reconstruction Loss = {trial.values[1]:.4f}, "
-                f"KL Loss = {trial.values[2]:.4f}"
-            )
+        if self.focus in [None, "vae"]:
+            for i, b_trial in enumerate(self.study.best_trials):
+                print(f"\nPareto Trial #{i+1}")
+                if self.focus is None:
+                    print(
+                        f"Regression Loss = {b_trial.values[0]:.4f}, "
+                        f"Reconstruction Loss = {b_trial.values[1]:.4f}, "
+                        f"KL Loss = {b_trial.values[2]:.4f}"
+                    )
+                else:
+                    print(
+                        f"Reconstruction Loss = {b_trial.values[0]:.4f}, "
+                        f"KL Loss = {b_trial.values[1]:.4f}"
+                    )
+
+                print("Hyperparameters:")
+                for key, value in b_trial.params.items():
+                    print(f"  {key}: {value}")
+
+                print()
+
+            print(f"Number of Pareto optimal solutions: {len(self.study.best_trials)}")
+
+        else:
+            best_trial = self.study.best_trial
+            print("Number", best_trial.number)
+            print(f"Regression Loss: {best_trial.value:.4f}")
             print("Hyperparameters:")
-            for key, value in trial.params.items():
+            for key, value in best_trial.params.items():
                 print(f"  {key}: {value}")
 
+        loss_rmse_final_test = self.final_test()
+        print("loss_rmse_final_test:", loss_rmse_final_test)
+
         print("=" * 80)
-        print(f"Number of Pareto optimal solutions: {len(study.best_trials)}")
         print("=" * 80)
 
 
@@ -400,15 +599,19 @@ if __name__ == "__main__":
     else:
         focus = args.focus
 
+    name_subset = "FD003"
     print("name_subset:", name_subset)
     print("focus:", focus)
 
     # hpo
-    n_trials = 10
-    population_size = 50
-    directions = ["minimize", "minimize", "minimize"]
-    hpo = HyperparameterOptimization(name_subset=name_subset)
+    n_trials = 100
+    hpo = HyperparameterOptimization(
+        name_subset=name_subset, focus=focus, n_trials=n_trials
+    )
     set_random_seed(seed=hpo.seed)
 
     # perform the hpo
-    hpo.optimize(focus=focus, population_size=population_size, n_trials=n_trials)
+    # hpo.optimize()
+
+    # report the current best trials
+    hpo.report_hpo()
