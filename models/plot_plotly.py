@@ -48,12 +48,14 @@ class PlotPlotly:
         path_plot = os.path.join(self.path_plots_directory, f"{name_plot}.html")
         fig.write_html(path_plot)
 
-    def convert_plotly_to_png(self, fig):
+    def convert_plotly_to_png(self, fig, name_subset):
         """
         plotly to png and load the image
         """
         # save the image
-        path_image = os.path.join(self.path_plots_directory, "figure.png")
+        path_image = os.path.join(
+            self.path_plots_directory, f"{name_subset}_figure.png"
+        )
         fig.write_image(path_image)
 
         # load the image
@@ -144,6 +146,7 @@ class PlotPlotly:
         list_loss_kl_train,
         list_loss_kl_test,
         cv,
+        name_subset,
     ):
         """
         plot the loss train and test
@@ -223,7 +226,7 @@ class PlotPlotly:
 
         # png format for cv
         if cv:
-            fig = self.convert_plotly_to_png(fig)
+            fig = self.convert_plotly_to_png(fig=fig, name_subset=name_subset)
 
         return fig
 
@@ -307,6 +310,7 @@ class PlotPlotly:
         cv,
         loss_rmse_total_train,
         loss_rmse_total_test,
+        name_subset,
         loss_rmse_total_final_test=None,
     ):
         """
@@ -359,7 +363,7 @@ class PlotPlotly:
 
         # png format for cv
         if cv:
-            fig = self.convert_plotly_to_png(fig)
+            fig = self.convert_plotly_to_png(fig=fig, name_subset=name_subset)
 
         return fig
 
@@ -471,6 +475,7 @@ class PlotPlotly:
         array_y_true_test,
         array_z_test,
         cv,
+        name_subset,
     ):
         """
         plot the z latent space for train and test
@@ -517,6 +522,6 @@ class PlotPlotly:
 
         # png format for cv
         if cv:
-            fig = self.convert_plotly_to_png(fig)
+            fig = self.convert_plotly_to_png(fig=fig, name_subset=name_subset)
 
         return fig
