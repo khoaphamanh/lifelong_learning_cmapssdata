@@ -353,7 +353,14 @@ class TransformerVAE(nn.Module):
             nn.Tanh() if compress_value_layer == True else nn.Identity()
         )
 
-        self.regressor = nn.Linear(d_z, d_regressor)
+        self.linear_expanse_z = nn.Sequential(
+            nn.Linear(d_z, d_ff),
+            nn.ReLU(),
+            nn.Linear(d_ff, d_ff),
+            # nn.ReLU(),
+            # nn.Linear(d_ff, d_ff),
+        )
+        self.regressor = nn.Linear(d_ff, d_regressor)
 
         self.seq_length = seq_length
         self.d_model = d_model
@@ -385,9 +392,10 @@ class TransformerVAE(nn.Module):
         # get the latent space z, mean and log_var
         z, mean, log_var = self.latent_space(x)
         z_ = self.compress_value_layer(z)
+        z__ = self.linear_expanse_z(z_)
 
         # regressor
-        rul = self.regressor(z_)
+        rul = self.regressor(z__)
 
         # reshape z to the decoder
         z_reshape = self.fc_z(z_)
