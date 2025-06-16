@@ -25,6 +25,14 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         self.path_models_directory = os.path.dirname(os.path.abspath(__file__))
         self.directory_pretrained_models = "pretrained_models"
 
+        # path of the name file
+        self.path_pretrained_models_name_subset = os.path.join(
+            self.path_models_directory,
+            self.directory_pretrained_models,
+            self.name_subset,
+        )
+        os.makedirs(self.path_pretrained_models_name_subset, exist_ok=True)
+
         # device
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         if torch.cuda.is_available():
@@ -38,26 +46,31 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             self.n_gpus = None
             self.vram = None
 
-    def load_data(
-        self, window_size=30, hop_size=1, normalize_x=False, normalize_y=False
-    ):
+    def load_data(self, window_size=30, hop_size=1, normalize_x=False):
         """
         load data in TensorDataset format
         """
+        # load X and y
         (
-            dataset_train,
-            dataset_test,
-            dataset_test_final,
-            self.n_windows_pro_train_engines,
-            self.scaler_train,
-            self.scaler_test,
-        ) = self.load_data_tensor(
+            X_train,
+            X_test,
+            y_train,
+            y_test,
+            X_test_final,
+            y_test_final,
+        ) = self.windowing(
             name_subset=self.name_subset,
             window_size=window_size,
             hop_size=hop_size,
             normalize_x=normalize_x,
-            normalize_y=normalize_y,
+            indices_train=None,
+            indices_val=None,
         )
+
+        # load data in tensor format
+        dataset_train = self.load_data_tensor(X=X_train, y=y_train)
+        dataset_test = self.load_data_tensor(X=X_test, y=y_test)
+        dataset_test_final = self.load_data_tensor(X=X_test_final, y=y_test_final)
 
         return dataset_train, dataset_test, dataset_test_final
 
@@ -140,16 +153,9 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         # Add .html at the end
         name_file = f"{name}.{end}"
 
-        # path of the name file
-        path_pretrained_models_name_subset = os.path.join(
-            self.path_models_directory,
-            self.directory_pretrained_models,
-            self.name_subset,
-        )
-        os.makedirs(path_pretrained_models_name_subset, exist_ok=True)
-
+        # path of the pretrained model
         path = os.path.join(
-            path_pretrained_models_name_subset,
+            self.path_pretrained_models_name_subset,
             name_file,
         )
 
@@ -209,8 +215,8 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             for iter_mode, (X, y) in enumerate(dataloader):
 
                 # engines
-                engines = X[:, 0, 0]
-                X = X[:, :, 1:]
+                engines = y[:, 0]
+                y = y[:, 1]
 
                 # to device
                 X = X.to(self.device)
@@ -243,12 +249,15 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 # calculate the loss vae
                 loss_vae_total = loss_vae_total + loss_vae_this_batch.item()
 
-                # calculate loss combined
-                loss_vae_this_batch = 0 if focus == "reg" else loss_vae_this_batch
-                loss_regression_this_batch = (
-                    0 if focus == "vae" else loss_regression_this_batch
-                )
+                # focus on regression or vae
+                if focus == "reg":
+                    loss_vae_this_batch = 0
+                    loss_vae_total = 0
+                elif focus == "vae":
+                    loss_regression_this_batch = 0
+                    loss_regression_total = 0
 
+                # calculate loss combined
                 loss_combined_this_batch = (
                     lamda_combine * loss_regression_this_batch + loss_vae_this_batch
                 )
@@ -295,19 +304,6 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
 
             loss_combined_total = loss_combined_total / len(dataloader)
 
-            # prunning
-            if cv and training_mode == True and focus == "reg":
-                trial.report(loss_regression_total, step=epochs * index_split + ep)
-                if trial.should_prune() or np.isnan(loss_regression_total):
-                    print(
-                        f"trial {trial.number} prunned at split {index_split} epoch {ep}"
-                    )
-
-                    # finish the wandb run
-                    wandb.finish()
-
-                    raise optuna.exceptions.TrialPruned()
-
             # report the loss to wandb
             if wandb.run is not None:
                 kind_data = "val" if kind_data == "test" and cv else kind_data
@@ -322,6 +318,19 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
 
                 if wandb.run is not None:
                     wandb.log(log_dict, step=ep)
+
+            # prunning
+            if cv and training_mode == True and focus == "reg":
+                trial.report(loss_regression_total, step=epochs * index_split + ep)
+                if trial.should_prune() or np.isnan(loss_regression_total):
+                    print(
+                        f"trial {trial.number} prunned at split {index_split} epoch {ep}"
+                    )
+
+                    # finish the wandb run
+                    wandb.finish()
+
+                    raise optuna.exceptions.TrialPruned()
 
             # report the loss
             if print_out:
@@ -356,7 +365,6 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         window_size=30,
         hop_size=1,
         normalize_x=True,
-        normalize_y=False,
         batch_size=256,
         num_heads=2,
         d_ff=16,
@@ -388,7 +396,6 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             window_size=window_size,
             hop_size=hop_size,
             normalize_x=normalize_x,
-            normalize_y=normalize_y,
             batch_size=batch_size,
             d_model=d_model,
             num_heads=num_heads,
@@ -464,7 +471,6 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         window_size=30,
         hop_size=1,
         normalize_x=True,
-        normalize_y=False,
         batch_size=256,
         num_heads=2,
         d_ff=16,
@@ -500,7 +506,6 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 window_size=window_size,
                 hop_size=hop_size,
                 normalize_x=normalize_x,
-                normalize_y=normalize_y,
             )
 
         # load model
@@ -509,7 +514,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             if not cv
             else dataset_train.dataset.tensors[0].shape[-1]
         )
-        d_model = d_model - 1
+
         model = self.load_model(
             compress_value_layer=compress_value_layer,
             embeding_extended=embeding_extended,
@@ -549,7 +554,6 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             window_size=window_size,
             hop_size=hop_size,
             normalize_x=normalize_x,
-            normalize_y=normalize_y,
             batch_size=batch_size,
             num_heads=num_heads,
             d_ff=d_ff,
@@ -732,6 +736,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 array_y_true_test=array_y_true_test,
                 array_z_test=array_z_test,
                 cv=cv,
+                name_subset=self.name_subset,
             )
 
             # plot z_
@@ -746,6 +751,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 array_y_true_test=array_y_true_test,
                 array_z_test=array_z__test,
                 cv=cv,
+                name_subset=self.name_subset,
             )
 
             # plot rul predictions
@@ -760,6 +766,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 loss_rmse_total_train=loss_rmse_total_train,
                 loss_rmse_total_test=loss_rmse_total_test,
                 loss_rmse_total_final_test=loss_rmse_total_final_test,
+                name_subset=self.name_subset,
             )
 
             if wandb.run is not None:
@@ -790,6 +797,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             list_loss_kl_train=list_loss_kl_train,
             list_loss_kl_test=list_loss_kl_test,
             cv=cv,
+            name_subset=self.name_subset,
         )
         if wandb.run is not None:
             wandb.log(
@@ -834,7 +842,6 @@ if __name__ == "__main__":
     window_size = 30
     hop_size = 1
     normalize_x = True
-    normalize_y = False
     batch_size = 256
     num_heads = 2
     d_ff = 32
@@ -845,8 +852,8 @@ if __name__ == "__main__":
     compress_value_layer = True
     embeding_extended = 32
     d_z = 2
-    lr = 0.001
-    wd = 0.001
+    lr = 0.05541880838853028
+    wd = 0.0004225165520746725
     lamda_vae = 2
     lamda_combine = 1
     epochs = 1
@@ -868,7 +875,6 @@ if __name__ == "__main__":
         window_size=window_size,
         hop_size=hop_size,
         normalize_x=normalize_x,
-        normalize_y=normalize_y,
         batch_size=batch_size,
         num_heads=num_heads,
         d_ff=d_ff,
