@@ -154,8 +154,8 @@ class Preprocessing:
         window_size=30,
         hop_size=1,
         normalize_x=False,
-        indieces_train=None,
-        indieces_val=None,
+        indices_train=None,
+        indices_val=None,
     ):
         """
         windowing each engine, scaler fit on train data and applied to test data.
@@ -175,19 +175,19 @@ class Preprocessing:
         )
 
         # indexing train and test data
-        if indieces_train is not None and indieces_val is not None:
+        if indices_train is not None and indices_val is not None:
 
             # indexing for train and val data from train data
-            print("indexing train val data")
+            # print("indexing train val data")
             df_train_raw_original = df_train_raw
             df_test_raw_original = df_test_raw
-            df_train_raw = df_train_raw_original.iloc[indieces_train, :]
-            df_test_raw = df_train_raw_original.iloc[indieces_val, :]
+            df_train_raw = df_train_raw_original.iloc[indices_train, :]
+            df_test_raw = df_train_raw_original.iloc[indices_val, :]
 
         # windowing for each engine in train data
         list_df_data = (
             [df_train_raw, df_test_raw]
-            if indieces_train is None and indieces_val is None
+            if indices_train is None and indices_val is None
             else [df_train_raw, df_test_raw, df_test_raw_original]
         )
 
@@ -198,7 +198,7 @@ class Preprocessing:
             df_train_raw.iloc[:, 2:] = scaler.fit_transform(df_train_raw.iloc[:, 2:])
             df_test_raw.iloc[:, 2:] = scaler.transform(df_test_raw.iloc[:, 2:])
 
-            if indieces_val is not None and indieces_train is not None:
+            if indices_val is not None and indices_train is not None:
                 # print("normalize test data")
                 df_test_raw_original.iloc[:, 2:] = scaler.transform(
                     df_test_raw_original.iloc[:, 2:]
@@ -273,7 +273,7 @@ class Preprocessing:
                     X_test.append(windows)
                     y_test.append(y)
 
-                    if indieces_val is None and indieces_train is None:
+                    if indices_val is None and indices_train is None:
 
                         # print("append test final data scaler train, apply  test")
                         X_test_final.append(windows[-1])
@@ -295,7 +295,7 @@ class Preprocessing:
                 X_test = np.vstack(X_test)
                 y_test = np.vstack(y_test)
 
-                if indieces_val is None and indieces_train is None:
+                if indices_val is None and indices_train is None:
                     print(
                         "append test final data scaler train, apply on test 12331231313213123123"
                     )
@@ -318,49 +318,19 @@ class Preprocessing:
             y_test_final,
         )
 
-    # def load_data_tensor(
-    #     self,
-    #     X_train,
-    #     y_train,
-    # ):
-    #     """
-    #     load raw data from function windowing and load_raw_df_data
-    #     """
-    #     # load X_train, X_test, y_train, y_test
-    #     (
-    #         X_train,
-    #         X_test,
-    #         y_train,
-    #         y_test,
-    #         X_test_final,
-    #         y_test_final,
-    #     ) = self.windowing(
-    #         name_subset=name_subset,
-    #         window_size=window_size,
-    #         hop_size=hop_size,
-    #         normalize_x=normalize_x,
-    #     )
+    def load_data_tensor(self, X, y):
+        """
+        load raw data from function windowing and load_raw_df_data
+        """
 
-    #     # indexing for subset
-    #     X_train = torch.tensor(X_train, dtype=torch.float32)
-    #     y_train = torch.tensor(y_train, dtype=torch.float32)
+        # indexing for subset
+        X = torch.tensor(X, dtype=torch.float32)
+        y = torch.tensor(y, dtype=torch.float32)
 
-    #     X_test = torch.tensor(X_test, dtype=torch.float32)
-    #     y_test = torch.tensor(y_test, dtype=torch.float32)
+        # load to TensorDataset
+        dataset = TensorDataset(X, y)
 
-    #     X_test_final = torch.tensor(X_test_final, dtype=torch.float32)
-    #     y_test_final = torch.tensor(y_test_final, dtype=torch.float32)
-
-    #     # load to TensorDataset
-    #     dataset_train = TensorDataset(X_train, y_train)
-    #     dataset_test = TensorDataset(X_test, y_test)
-    #     dataset_test_final = TensorDataset(X_test_final, y_test_final)
-
-    #     return (
-    #         dataset_train,
-    #         dataset_test,
-    #         dataset_test_final,
-    #     )
+        return dataset
 
     def get_n_check_points_pro_engine(self, n_checkpoint, ratios_dict):
         """
@@ -450,8 +420,8 @@ if __name__ == "__main__":
         windowing = preprocessing.windowing(
             name_subset=name_subset,
             normalize_x=True,
-            indieces_train=indices_train,
-            indieces_val=indices_val,
+            indices_train=indices_train,
+            indices_val=indices_val,
         )
         for i in windowing:
             print(i.shape)
