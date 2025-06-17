@@ -194,8 +194,10 @@ class Preprocessing:
         # normalize x
         if normalize_x:
             # print("normalize train DATA")
+            # case scaler is None, for init train and val data, test datal, not the case final test
             scaler = StandardScaler()
             df_train_raw.iloc[:, 2:] = scaler.fit_transform(df_train_raw.iloc[:, 2:])
+            df_train_raw.iloc[:, 2:] = scaler.transform(df_train_raw.iloc[:, 2:])
             df_test_raw.iloc[:, 2:] = scaler.transform(df_test_raw.iloc[:, 2:])
 
             if indices_val is not None and indices_train is not None:
@@ -296,16 +298,16 @@ class Preprocessing:
                 y_test = np.vstack(y_test)
 
                 if indices_val is None and indices_train is None:
-                    print(
-                        "append test final data scaler train, apply on test 12331231313213123123"
-                    )
+                    # print(
+                    #     "append test final data scaler train, apply on test 12331231313213123123"
+                    # )
                     X_test_final = np.array(X_test_final)
                     y_test_final = np.array(y_test_final)
 
             elif idx_data == 2:
-                print(
-                    "append test final data scaler train, apply on val and test 123213123131322131232131321"
-                )
+                # print(
+                #     "append test final data scaler train, apply on val and test 123213123131322131232131321"
+                # )
                 X_test_final = np.array(X_test_final)
                 y_test_final = np.array(y_test_final)
 
@@ -316,6 +318,8 @@ class Preprocessing:
             y_test,
             X_test_final,
             y_test_final,
+            indices_train,
+            indices_val,
         )
 
     def load_data_tensor(self, X, y):
@@ -355,7 +359,7 @@ class Preprocessing:
 
         return n_checkpoints_pro_engines_dict
 
-    def indices_cv(self, name_subset, k):
+    def indices_cv(self, name_subset, n_splits):
         """
         generate indices for k-fold cross-validation based on unique engines
         """
@@ -368,10 +372,10 @@ class Preprocessing:
         n_engines = len(engines)
 
         # indices for k-fold cross-validation
-        size_val = n_engines // k
+        size_val = n_engines // n_splits
         indices_train_val = []
 
-        for _ in range(k):
+        for _ in range(n_splits):
             engines_val = np.random.choice(engines, size=size_val, replace=False)
             indices_val = np.where(np.isin(df_train_raw.iloc[:, 0], engines_val))[0]
 
@@ -413,7 +417,7 @@ if __name__ == "__main__":
 
     # for i in load_raw_df_data:
     #     print(i.shape)
-    indices_cv = preprocessing.indices_cv(name_subset=name_subset, k=5)
+    indices_cv = preprocessing.indices_cv(name_subset=name_subset, n_splits=5)
 
     for indices_train, indices_val in indices_cv:
 
