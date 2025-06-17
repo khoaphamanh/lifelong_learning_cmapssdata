@@ -67,7 +67,6 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             y_test_final,
             indices_train,
             indices_val,
-            scaler,
         ) = self.windowing(
             name_subset=self.name_subset,
             window_size=window_size,
@@ -88,7 +87,6 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             dataset_test_final,
             indices_train,
             indices_val,
-            scaler,
         )
 
     def load_model(
@@ -384,7 +382,6 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         normalize_x=True,
         indices_train=None,
         indices_val=None,
-        scaler=None,
         batch_size=256,
         num_heads=2,
         d_ff=16,
@@ -443,16 +440,13 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         # data configuration
         n_iterations_train = np.ceil(len(dataset_train) / batch_size)
         n_iterations_test = np.ceil(len(dataset_test) / batch_size)
-        n_iterations_test_final = (
-            np.ceil(len(dataset_test_final) / batch_size) if not cv else None
-        )
+        n_iterations_test_final = np.ceil(len(dataset_test_final) / batch_size)
         configurations_data = self.dictionary_hyperparameters(
             indices_train=indices_train,
             indices_val=indices_val,
-            scaler=scaler,
             n_instances_train=len(dataset_train),
             n_instances_test=len(dataset_test),
-            n_instances_test_final=len(dataset_test_final) if not cv else None,
+            n_instances_test_final=len(dataset_test_final),
             n_iterations_train=n_iterations_train,
             n_iterations_test=n_iterations_test,
             n_iterations_test_final=n_iterations_test_final,
@@ -494,6 +488,8 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
         window_size=30,
         hop_size=1,
         normalize_x=True,
+        indices_train=None,
+        indices_val=None,
         batch_size=256,
         num_heads=2,
         d_ff=16,
@@ -531,7 +527,6 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 dataset_test_final,
                 indices_train,
                 indices_val,
-                scaler,
             ) = self.load_data(
                 window_size=window_size,
                 hop_size=hop_size,
@@ -539,11 +534,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             )
 
         # load model
-        d_model = (
-            dataset_train.tensors[0].shape[-1]
-            if not cv
-            else dataset_train.dataset.tensors[0].shape[-1]
-        )
+        d_model = dataset_train.tensors[0].shape[-1]
 
         model = self.load_model(
             compress_value_layer=compress_value_layer,
@@ -586,7 +577,6 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             normalize_x=normalize_x,
             indices_train=indices_train,
             indices_val=indices_val,
-            scaler=scaler,
             batch_size=batch_size,
             num_heads=num_heads,
             d_ff=d_ff,
@@ -875,6 +865,8 @@ if __name__ == "__main__":
     window_size = 30
     hop_size = 1
     normalize_x = True
+    indices_train = None
+    indices_val = None
     batch_size = 256
     num_heads = 2
     d_ff = 32
