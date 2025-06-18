@@ -339,7 +339,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 trial.report(loss_regression_total, step=epochs * index_split + ep)
                 if trial.should_prune() or np.isnan(loss_regression_total):
                     print(
-                        f"trial {trial.number} prunned at split {index_split} epoch {ep}"
+                        f"trial {trial.number} prunned at split {index_split} epoch {ep} with loss {loss_regression_total:.4f}"
                     )
 
                     # finish the wandb run

@@ -4,7 +4,6 @@ import numpy as np
 import random
 import os
 from torch.utils.data import Subset
-from sklearn.model_selection import KFold
 from train import LifeLongLearningCMAPSS
 import optuna
 import argparse
@@ -23,7 +22,6 @@ class CrossValidation(LifeLongLearningCMAPSS):
         window_size=30,
         hop_size=1,
         normalize_x=True,
-        normalize_y=False,
         batch_size=256,
         num_heads=2,
         d_ff=16,
@@ -50,17 +48,6 @@ class CrossValidation(LifeLongLearningCMAPSS):
         cross validation
         """
 
-        # init kfold
-        kf = KFold(n_splits=n_splits, shuffle=True, random_state=self.seed)
-
-        # load dataset
-        dataset_train, _, _ = self.load_data(
-            window_size=window_size,
-            hop_size=hop_size,
-            normalize_x=normalize_x,
-            normalize_y=normalize_y,
-        )
-
         # list val
         list_loss_regression_total_val = []
         list_loss_reconstruction_total_val = []
@@ -68,13 +55,21 @@ class CrossValidation(LifeLongLearningCMAPSS):
 
         # loop through the splits
         for index_split, (indices_train, indices_val) in enumerate(
-            kf.split(list(range(len(dataset_train))))
+            self.indices_cv(name_subset=self.name_subset, n_splits=n_splits)
         ):
 
             # create subset based on indices train and indices val
-            dataset_train_train = Subset(dataset_train, indices_train)
-            dataset_val = Subset(dataset_train, indices_val)
-
+            (
+                dataset_train,
+                dataset_val,
+                dataset_test_final,
+                indices_train,
+                indices_val,
+            ) = self.load_data(
+                window_size=window_size,
+                hop_size=hop_size,
+                normalize_x=normalize_x,
+            )
             # regression_and_reconstruct
             (
                 loss_regression_total_val,
@@ -82,13 +77,14 @@ class CrossValidation(LifeLongLearningCMAPSS):
                 loss_kl_total_val,
             ) = self.regression_and_reconstruct(
                 project=project,
-                dataset_train=dataset_train_train,
+                dataset_train=dataset_train,
                 dataset_test=dataset_val,
-                dataset_test_final=None,
+                dataset_test_final=dataset_test_final,
                 window_size=window_size,
                 hop_size=hop_size,
                 normalize_x=normalize_x,
-                normalize_y=normalize_y,
+                indices_train=indices_train,
+                indices_val=indices_val,
                 batch_size=batch_size,
                 num_heads=num_heads,
                 d_ff=d_ff,
@@ -154,7 +150,6 @@ def objective(
         "window_size": 30,
         "hop_size": 1,
         "normalize_x": True,
-        "normalize_y": False,
         "batch_size": 256,
         "d_regressor": 1,
         "epochs": 100,
@@ -163,7 +158,6 @@ def objective(
         "print_out": False,
         "save_plot": False,
         "focus": focus,
-        "name_subset": name_subset,
         "num_heads": 2,
         "n_layers_encoder": 2,
         "n_layers_decoder": 2,
@@ -171,8 +165,13 @@ def objective(
         "d_z": 2,
         "lamda_vae": 1,
         "lamda_combine": 1,
-        "trial": trial,
     }
+
+    # Log fixed hyperparameters to the trial
+    for key, value in fixed_params.items():
+        trial.set_user_attr(key, value)
+
+    fixed_params["trial"] = trial
 
     # init the class
     params = {**fixed_params, **tuned_params}
@@ -345,64 +344,55 @@ class HyperparameterOptimization(CrossValidation):
         #     "trial": None,
         # }
 
-        project = f"cmapss_{self.name_subset}"
-        window_size = 30
-        hop_size = 1
-        normalize_x = True
-        normalize_y = False
-        batch_size = 256
-        d_regressor = 1
-        epochs = 100
-        ######
-        cv = False
-        ######
-        n_splits = 5
-        print_out = False
-        save_plot = False
-        focus = self.focus
-        name_subset = self.name_subset
-        num_heads = 2
-        n_layers_encoder = 2
-        n_layers_decoder = 2
-        compress_value_layer = True
-        d_z = 2
-        lamda_vae = 1
-        lamda_combine = 1
-        trial = None
+        # project = f"cmapss_{self.name_subset}"
+        # window_size = 30
+        # hop_size = 1
+        # normalize_x = True
+        # batch_size = 256
+        # d_regressor = 1
+        # epochs = 100
+        # ######
+        # cv = False
+        # ######
+        # n_splits = 5
+        # print_out = False
+        # save_plot = False
+        # focus = self.focus
+        # name_subset = self.name_subset
+        # num_heads = 2
+        # n_layers_encoder = 2
+        # n_layers_decoder = 2
+        # compress_value_layer = True
+        # d_z = 2
+        # lamda_vae = 1
+        # lamda_combine = 1
+        # trial = None
 
         # best trial
         best_trial = self.study.best_trial
         best_hyperparameters = best_trial.params
         best_trial_number = best_trial.number
 
-        dataset_train, dataset_test, dataset_test_final = self.load_data(
-            window_size=window_size,
-            hop_size=hop_size,
-            normalize_x=normalize_x,
-            normalize_y=normalize_y,
-        )
-        dataloader_test_final = DataLoader(
-            dataset=dataset_test_final, batch_size=batch_size, shuffle=True
-        )
-        # load model
-        d_model = dataset_test_final.tensors[0].shape[-1]
-
-        d_model = d_model - 1
-        model = self.load_model(
-            compress_value_layer=compress_value_layer,
-            embeding_extended=best_hyperparameters["embeding_#extende"],
-            d_model=d_model,
-            num_heads=num_heads,
-            d_ff=best_hyperparameters["d_ff"],
-            p_drop=best_hyperparameters["p_drop"],
-            n_layers_encoder=n_layers_encoder,
-            n_layers_decoder=n_layers_decoder,
-            d_regressor=d_regressor,
-            seq_length=window_size,
-            d_z=d_z,
-        )
-        if not cv:
-            summary(model)
+        # hyperparameters
+        fix_hyperparameters = best_trial.user_attrs
+        window_size = fix_hyperparameters["window_size"]
+        hop_size = fix_hyperparameters["hop_size"]
+        normalize_x = fix_hyperparameters["normalize_x"]
+        batch_size = fix_hyperparameters["batch_size"]
+        num_heads = fix_hyperparameters["num_heads"]
+        d_ff = best_hyperparameters["d_ff"]
+        p_drop = best_hyperparameters["p_drop"]
+        n_layers_encoder = fix_hyperparameters["n_layers_encoder"]
+        n_layers_decoder = fix_hyperparameters["n_layers_decoder"]
+        compress_value_layer = fix_hyperparameters["compress_value_layer"]
+        embeding_extended = best_hyperparameters["embeding_extended"]
+        d_regressor = fix_hyperparameters["d_regressor"]
+        d_z = fix_hyperparameters["d_z"]
+        lamda_vae = fix_hyperparameters["lamda_vae"]
+        lamda_combine = fix_hyperparameters["lamda_combine"]
+        print_out = fix_hyperparameters["print_out"]
+        focus = fix_hyperparameters["focus"]
+        cv = False
 
         # get the path pretrained model
         best_pretrained_models = [
@@ -421,41 +411,52 @@ class HyperparameterOptimization(CrossValidation):
         for path in path_best_pretrained_models:
 
             # load dictionary dict and state_dict
-            torch.serialization.add_safe_globals([optuna.trial._trial.Trial])
             saved_file = torch.load(path, map_location=self.device, weights_only=False)
-            dictionary_model = self.prepair_before_training(
-                dataset_train=dataset_train,
-                dataset_test=dataset_test,
-                dataset_test_final=dataset_test_final,
-                model=model,
-                d_model=d_model,
+            state_dict = saved_file["state_dict"]
+            dictionary_model = saved_file["dictionary_model"]
+            print("dictionary_model:", dictionary_model)
+            indices_train = dictionary_model["indices_train"]
+            indices_val = dictionary_model["indices_val"]
+
+            # load dataset
+            (
+                _,
+                _,
+                dataset_test_final,
+                _,
+                _,
+            ) = self.load_data(
                 window_size=window_size,
                 hop_size=hop_size,
                 normalize_x=normalize_x,
-                normalize_y=normalize_y,
-                batch_size=batch_size,
-                num_heads=num_heads,
-                d_ff=best_hyperparameters["d_ff"],
-                p_drop=best_hyperparameters["p_drop"],
-                n_layers_encoder=n_layers_encoder,
-                n_layers_decoder=n_layers_decoder,
-                compress_value_layer=compress_value_layer,
-                embeding_extended=best_hyperparameters["embeding_#extende"],
-                d_regressor=d_regressor,
-                lamda_vae=lamda_vae,
-                lamda_combine=lamda_combine,
-                lr=best_hyperparameters["lr"],
-                wd=best_hyperparameters["wd"],
-                epochs=epochs,
-                focus=focus,
-                d_z=d_z,
-                cv=cv,
-                index_split=None,
-                n_splits=n_splits,
-                trial=trial,
+                indices_train=indices_train,
+                indices_val=indices_val,
             )
 
-            state_dict = saved_file["state_dict"]
+            # dataloader test final
+            dataloader_test_final = DataLoader(
+                dataset=dataset_test_final, batch_size=batch_size, shuffle=True
+            )
+
+            # load model
+            d_model = dataset_test_final.tensors[0].shape[-1]
+            model = self.load_model(
+                compress_value_layer=compress_value_layer,
+                embeding_extended=embeding_extended,
+                d_model=d_model,
+                num_heads=num_heads,
+                d_ff=d_ff,
+                p_drop=p_drop,
+                n_layers_encoder=n_layers_encoder,
+                n_layers_decoder=n_layers_decoder,
+                d_regressor=d_regressor,
+                seq_length=window_size,
+                d_z=d_z,
+            )
+            model = model.to(self.device)
+
+            if not cv:
+                summary(model)
 
             # load state dict to model
             model.load_state_dict(state_dict=state_dict)
@@ -599,7 +600,7 @@ if __name__ == "__main__":
     else:
         focus = args.focus
 
-    name_subset = "FD003"
+    # name_subset = "FD002"
     print("name_subset:", name_subset)
     print("focus:", focus)
 
@@ -611,7 +612,7 @@ if __name__ == "__main__":
     set_random_seed(seed=hpo.seed)
 
     # perform the hpo
-    # hpo.optimize()
+    hpo.optimize()
 
     # report the current best trials
     hpo.report_hpo()
