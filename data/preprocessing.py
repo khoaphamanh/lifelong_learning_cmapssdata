@@ -196,7 +196,6 @@ class Preprocessing:
             # print("normalize train DATA")
             scaler = StandardScaler()
             df_train_raw.iloc[:, 2:] = scaler.fit_transform(df_train_raw.iloc[:, 2:])
-            # df_train_raw.iloc[:, 2:] = scaler.transform(df_train_raw.iloc[:, 2:])
             df_test_raw.iloc[:, 2:] = scaler.transform(df_test_raw.iloc[:, 2:])
 
             if indices_val is not None and indices_train is not None:
