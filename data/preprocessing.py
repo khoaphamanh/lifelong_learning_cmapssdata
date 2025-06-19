@@ -194,10 +194,9 @@ class Preprocessing:
         # normalize x
         if normalize_x:
             # print("normalize train DATA")
-            # case scaler is None, for init train and val data, test datal, not the case final test
             scaler = StandardScaler()
             df_train_raw.iloc[:, 2:] = scaler.fit_transform(df_train_raw.iloc[:, 2:])
-            df_train_raw.iloc[:, 2:] = scaler.transform(df_train_raw.iloc[:, 2:])
+            # df_train_raw.iloc[:, 2:] = scaler.transform(df_train_raw.iloc[:, 2:])
             df_test_raw.iloc[:, 2:] = scaler.transform(df_test_raw.iloc[:, 2:])
 
             if indices_val is not None and indices_train is not None:
