@@ -598,6 +598,9 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             n_splits=n_splits,
             trial=trial,
         )
+        # print out the dictionary model
+        for key, value in dictionary_model.items():
+            print(f"{key}: {value}")
 
         # init wandb
         if project is not None:
@@ -869,7 +872,7 @@ if __name__ == "__main__":
     indices_val = None
     batch_size = 256
     num_heads = 2
-    d_ff = 32
+    d_ff = 16
     p_drop = 0.1
     d_regressor = 1
     n_layers_encoder = 2
@@ -877,11 +880,11 @@ if __name__ == "__main__":
     compress_value_layer = True
     embeding_extended = 32
     d_z = 2
-    lr = 0.05541880838853028
-    wd = 0.0004225165520746725
-    lamda_vae = 2
+    lr = 0.001
+    wd = 0.001
+    lamda_vae = 1
     lamda_combine = 1
-    epochs = 1
+    epochs = 50
     print_out = True
     focus = "reg"  # "reg", "vae", or None
     cv = False
