@@ -69,7 +69,10 @@ class CrossValidation(LifeLongLearningCMAPSS):
                 window_size=window_size,
                 hop_size=hop_size,
                 normalize_x=normalize_x,
+                indices_train=indices_train,
+                indices_val=indices_val,
             )
+
             # regression_and_reconstruct
             (
                 loss_regression_total_val,
@@ -310,63 +313,11 @@ class HyperparameterOptimization(CrossValidation):
         # report the hpo process
         self.report_hpo()
 
-    def final_test(self):
+    def final_evaluate(self):
         """
         apply the final test, k best model from cv to
-
-
-
         this code only for case focus reg
         """
-        # fix hyperparamters
-        # fixed_params = {
-        #     "project": f"cmapss_{name_subset}",
-        #     "window_size": 30,
-        #     "hop_size": 1,
-        #     "normalize_x": True,
-        #     "normalize_y": False,
-        #     "batch_size": 256,
-        #     "d_regressor": 1,
-        #     "epochs": 100,
-        #     "cv": True,
-        #     "n_splits": 5,
-        #     "print_out": False,
-        #     "save_plot": False,
-        #     "focus": focus,
-        #     "name_subset": name_subset,
-        #     "num_heads": 2,
-        #     "n_layers_encoder": 2,
-        #     "n_layers_decoder": 2,
-        #     "compress_value_layer": True,
-        #     "d_z": 2,
-        #     "lamda_vae": 1,
-        #     "lamda_combine": 1,
-        #     "trial": None,
-        # }
-
-        # project = f"cmapss_{self.name_subset}"
-        # window_size = 30
-        # hop_size = 1
-        # normalize_x = True
-        # batch_size = 256
-        # d_regressor = 1
-        # epochs = 100
-        # ######
-        # cv = False
-        # ######
-        # n_splits = 5
-        # print_out = False
-        # save_plot = False
-        # focus = self.focus
-        # name_subset = self.name_subset
-        # num_heads = 2
-        # n_layers_encoder = 2
-        # n_layers_decoder = 2
-        # compress_value_layer = True
-        # d_z = 2
-        # lamda_vae = 1
-        # lamda_combine = 1
-        # trial = None
 
         # best trial
         best_trial = self.study.best_trial
@@ -414,7 +365,6 @@ class HyperparameterOptimization(CrossValidation):
             saved_file = torch.load(path, map_location=self.device, weights_only=False)
             state_dict = saved_file["state_dict"]
             dictionary_model = saved_file["dictionary_model"]
-            print("dictionary_model:", dictionary_model)
             indices_train = dictionary_model["indices_train"]
             indices_val = dictionary_model["indices_val"]
 
@@ -455,9 +405,6 @@ class HyperparameterOptimization(CrossValidation):
             )
             model = model.to(self.device)
 
-            if not cv:
-                summary(model)
-
             # load state dict to model
             model.load_state_dict(state_dict=state_dict)
             (
@@ -490,6 +437,36 @@ class HyperparameterOptimization(CrossValidation):
             list_loss_rmse_final_test.append(loss_rmse_total_final_test)
 
         return np.mean(list_loss_rmse_final_test)
+
+    def final_training_testing(
+        self,
+    ):
+
+        # best trial
+        best_trial = self.study.best_trial
+        best_hyperparameters = best_trial.params
+        best_trial_number = best_trial.number
+
+        # hyperparameters
+        fix_hyperparameters = best_trial.user_attrs
+        window_size = fix_hyperparameters["window_size"]
+        hop_size = fix_hyperparameters["hop_size"]
+        normalize_x = fix_hyperparameters["normalize_x"]
+        batch_size = fix_hyperparameters["batch_size"]
+        num_heads = fix_hyperparameters["num_heads"]
+        d_ff = best_hyperparameters["d_ff"]
+        p_drop = best_hyperparameters["p_drop"]
+        n_layers_encoder = fix_hyperparameters["n_layers_encoder"]
+        n_layers_decoder = fix_hyperparameters["n_layers_decoder"]
+        compress_value_layer = fix_hyperparameters["compress_value_layer"]
+        embeding_extended = best_hyperparameters["embeding_extended"]
+        d_regressor = fix_hyperparameters["d_regressor"]
+        d_z = fix_hyperparameters["d_z"]
+        lamda_vae = fix_hyperparameters["lamda_vae"]
+        lamda_combine = fix_hyperparameters["lamda_combine"]
+        print_out = fix_hyperparameters["print_out"]
+        focus = fix_hyperparameters["focus"]
+        cv = False
 
     def report_hpo(self):
         """
@@ -554,7 +531,7 @@ class HyperparameterOptimization(CrossValidation):
             for key, value in best_trial.params.items():
                 print(f"  {key}: {value}")
 
-        loss_rmse_final_test = self.final_test()
+        loss_rmse_final_test = self.final_evaluate()
         print("loss_rmse_final_test:", loss_rmse_final_test)
 
         print("=" * 80)
@@ -571,7 +548,7 @@ if __name__ == "__main__":
         "--name_subset",
         type=int,
         help="choose data name between 1 or 2 or 3 or 4, default is 1",
-        choices=[1, 2, 3, 4],
+        choices=[1, 2, 3, 4, "1", "2", "3", "4"],
         default=1,
     )
 
@@ -586,13 +563,13 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     # choice of the namesubset
-    if args.name_subset == 1:
+    if args.name_subset in ["1", 1]:
         name_subset = "FD001"
-    elif args.name_subset == 2:
+    elif args.name_subset in ["2", 2]:
         name_subset = "FD002"
-    elif args.name_subset == 3:
+    elif args.name_subset in ["3", 3]:
         name_subset = "FD003"
-    elif args.name_subset == 4:
+    elif args.name_subset in ["4", 4]:
         name_subset = "FD004"
 
     if args.focus == "none":
@@ -600,7 +577,7 @@ if __name__ == "__main__":
     else:
         focus = args.focus
 
-    # name_subset = "FD002"
+    # name_subset = "FD003"
     print("name_subset:", name_subset)
     print("focus:", focus)
 

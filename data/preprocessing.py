@@ -417,7 +417,7 @@ if __name__ == "__main__":
     #     print(i.shape)
     indices_cv = preprocessing.indices_cv(name_subset=name_subset, n_splits=5)
 
-    for indices_train, indices_val in indices_cv:
+    for index_split, (indices_train, indices_val) in enumerate(indices_cv):
 
         windowing = preprocessing.windowing(
             name_subset=name_subset,

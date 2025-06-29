@@ -751,7 +751,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
 
             # report the z, z_, rul_prediction
             # plot z
-            fig_z = self.plot_z_train_test(
+            fig_z_pred = self.plot_z_train_test(
                 d_z=d_z,
                 array_engines_train=array_engines_train,
                 array_y_pred_train=array_y_pred_train,
@@ -763,10 +763,25 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 array_z_test=array_z_test,
                 cv=cv,
                 name_subset=self.name_subset,
+                value_color_true=False,
+            )
+            fig_z_true = self.plot_z_train_test(
+                d_z=d_z,
+                array_engines_train=array_engines_train,
+                array_y_pred_train=array_y_pred_train,
+                array_y_true_train=array_y_true_train,
+                array_z_train=array_z_train,
+                array_engines_test=array_engines_test,
+                array_y_pred_test=array_y_pred_test,
+                array_y_true_test=array_y_true_test,
+                array_z_test=array_z_test,
+                cv=cv,
+                name_subset=self.name_subset,
+                value_color_true=True,
             )
 
             # plot z_
-            fig_z_ = self.plot_z_train_test(
+            fig_z__pred = self.plot_z_train_test(
                 d_z=d_z,
                 array_engines_train=array_engines_train,
                 array_y_pred_train=array_y_pred_train,
@@ -778,6 +793,22 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
                 array_z_test=array_z__test,
                 cv=cv,
                 name_subset=self.name_subset,
+                value_color_true=False,
+            )
+
+            fig_z__true = self.plot_z_train_test(
+                d_z=d_z,
+                array_engines_train=array_engines_train,
+                array_y_pred_train=array_y_pred_train,
+                array_y_true_train=array_y_true_train,
+                array_z_train=array_z__train,
+                array_engines_test=array_engines_test,
+                array_y_pred_test=array_y_pred_test,
+                array_y_true_test=array_y_true_test,
+                array_z_test=array_z__test,
+                cv=cv,
+                name_subset=self.name_subset,
+                value_color_true=True,
             )
 
             # plot rul predictions
@@ -797,8 +828,18 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
 
             if wandb.run is not None:
                 log_dict_plot = {
-                    "fig/z": wandb.Image(fig_z) if cv else wandb.Plotly(fig_z),
-                    "fig/z_": wandb.Image(fig_z_) if cv else wandb.Plotly(fig_z_),
+                    "fig/z_value_color_pred": (
+                        wandb.Image(fig_z_pred) if cv else wandb.Plotly(fig_z_pred)
+                    ),
+                    "fig/z_value_color_true": (
+                        wandb.Image(fig_z_true) if cv else wandb.Plotly(fig_z_true)
+                    ),
+                    "fig/z__value_color_pred": (
+                        wandb.Image(fig_z__pred) if cv else wandb.Plotly(fig_z__pred)
+                    ),
+                    "fig/z__value_color_true": (
+                        wandb.Image(fig_z__true) if cv else wandb.Plotly(fig_z__true)
+                    ),
                     "fig/rul_predictions": (
                         wandb.Image(fig_rul_prediction)
                         if cv
@@ -831,8 +872,10 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             )
 
         if save_plot:
-            self.save_plot(fig=fig_z, name_plot="plot_z")
-            self.save_plot(fig=fig_z_, name_plot="plot_z_")
+            self.save_plot(fig=fig_z_pred, name_plot="plot_z_pred")
+            self.save_plot(fig=fig_z__pred, name_plot="plot_z__pred")
+            self.save_plot(fig=fig_z_true, name_plot="plot_z_true")
+            self.save_plot(fig=fig_z__true, name_plot="plot_z__true")
             self.save_plot(fig=fig_loss, name_plot="plot_loss_train_test")
             self.save_plot(fig=fig_rul_prediction, name_plot="plot_rul_prediction")
 
@@ -884,7 +927,7 @@ if __name__ == "__main__":
     wd = 0.001
     lamda_vae = 1
     lamda_combine = 1
-    epochs = 50
+    epochs = 15
     print_out = True
     focus = "reg"  # "reg", "vae", or None
     cv = False
