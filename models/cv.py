@@ -458,19 +458,66 @@ class HyperparameterOptimization(CrossValidation):
         normalize_x = fix_hyperparameters["normalize_x"]
         batch_size = fix_hyperparameters["batch_size"]
         num_heads = fix_hyperparameters["num_heads"]
-        d_ff = best_hyperparameters["d_ff"]
+        d_ff = fix_hyperparameters["d_ff"]
+        embeding_extended = fix_hyperparameters["embeding_extended"]
         p_drop = best_hyperparameters["p_drop"]
         n_layers_encoder = fix_hyperparameters["n_layers_encoder"]
         n_layers_decoder = fix_hyperparameters["n_layers_decoder"]
         compress_value_layer = fix_hyperparameters["compress_value_layer"]
-        embeding_extended = best_hyperparameters["embeding_extended"]
         d_regressor = fix_hyperparameters["d_regressor"]
         d_z = fix_hyperparameters["d_z"]
         lamda_vae = fix_hyperparameters["lamda_vae"]
         lamda_combine = fix_hyperparameters["lamda_combine"]
-        print_out = fix_hyperparameters["print_out"]
+        print_out = True
         focus = fix_hyperparameters["focus"]
+        project = fix_hyperparameters["project"]
+        epochs = fix_hyperparameters["epochs"]
         cv = False
+        lr = best_hyperparameters["lr"]
+        wd = best_hyperparameters["wd"]
+
+        # retrain the model with the best hyperparameters
+        (
+            loss_regression_total_test,
+            loss_reconstruction_total_test,
+            loss_kl_total_test,
+        ) = self.regression_and_reconstruct(
+            project=project,
+            dataset_train=None,
+            dataset_test=None,
+            dataset_test_final=None,
+            window_size=window_size,
+            hop_size=hop_size,
+            normalize_x=normalize_x,
+            indices_train=None,
+            indices_val=None,
+            batch_size=batch_size,
+            num_heads=num_heads,
+            d_ff=d_ff,
+            p_drop=p_drop,
+            n_layers_encoder=n_layers_encoder,
+            n_layers_decoder=n_layers_decoder,
+            embeding_extended=embeding_extended,
+            compress_value_layer=compress_value_layer,
+            d_regressor=d_regressor,
+            lr=lr,
+            wd=wd,
+            d_z=d_z,
+            lamda_vae=lamda_vae,
+            lamda_combine=lamda_combine,
+            epochs=epochs,
+            print_out=print_out,
+            focus=focus,
+            save_plot=False,
+            cv=cv,
+        )
+
+        # return the loss
+        return (
+            loss_regression_total_test,
+            loss_reconstruction_total_test,
+            loss_kl_total_test,
+        )
 
     def report_hpo(self):
         """
@@ -537,6 +584,9 @@ class HyperparameterOptimization(CrossValidation):
 
         loss_rmse_final_test = self.final_evaluate()
         print("loss_rmse_final_test:", loss_rmse_final_test)
+
+        print("Final Training and Testing:")
+        self.final_training_testing()
 
         print("=" * 80)
         print("=" * 80)
