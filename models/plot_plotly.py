@@ -214,8 +214,9 @@ class PlotPlotly:
         )
 
         # Update layout
+        title_text = "Loss Train and Test" if not cv else "Loss Train and Val"
         fig.update_layout(
-            title_text="Loss Train and Test",
+            title_text=title_text,
             height=self.height,
             width=self.width,
             showlegend=True,
@@ -368,7 +369,16 @@ class PlotPlotly:
         return fig
 
     def plot_z_train_test_single_trace(
-        self, fig, d_z, array_engines, array_y_pred, array_y_true, array_z, row, col
+        self,
+        fig,
+        d_z,
+        array_engines,
+        array_y_pred,
+        array_y_true,
+        array_z,
+        row,
+        col,
+        value_color_true=True,
     ):
         """
         Plot the z latent space for train and test in single trace.
@@ -390,6 +400,7 @@ class PlotPlotly:
 
         # plot all engines in the same fig trace
         for i, eng in enumerate(engines):
+
             # indices of each engine
             indices_engines = np.where(array_engines == eng)[0]
 
@@ -411,10 +422,10 @@ class PlotPlotly:
 
             # one colorbar only for first engine
             show_colorbar = i == 0
-
+            value_color = array_y_true_eng if value_color_true else array_y_pred_eng
             marker = dict(
                 size=5,
-                color=array_y_pred_eng,
+                color=value_color,
                 colorscale=colorscale,
                 symbol=self.markers[int(eng % len(self.markers))],
                 cmin=cmin,
@@ -475,6 +486,7 @@ class PlotPlotly:
         array_y_true_test,
         array_z_test,
         cv,
+        value_color_true,
         name_subset,
     ):
         """
@@ -497,6 +509,7 @@ class PlotPlotly:
             array_y_pred=array_y_pred_train,
             array_y_true=array_y_true_train,
             array_z=array_z_train,
+            value_color_true=value_color_true,
             row=1,
             col=1,
         )
@@ -507,6 +520,7 @@ class PlotPlotly:
             array_y_pred=array_y_pred_test,
             array_y_true=array_y_true_test,
             array_z=array_z_test,
+            value_color_true=value_color_true,
             row=2,
             col=1,
         )
