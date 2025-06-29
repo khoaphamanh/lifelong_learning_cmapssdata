@@ -138,11 +138,11 @@ def objective(
 
     # tunned hyperparameters
     tuned_params = {
-        "d_ff": trial.suggest_int(name="d_ff", low=8, high=128, step=8),
+        # "d_ff": trial.suggest_int(name="d_ff", low=8, high=128, step=8),
         "p_drop": trial.suggest_float(name="p_drop", low=0.01, high=0.99, step=0.01),
-        "embeding_extended": trial.suggest_categorical(
-            name="embeding_extended", choices=[16, 32, 64]
-        ),
+        # "embeding_extended": trial.suggest_categorical(
+        #     name="embeding_extended", choices=[16, 32, 64]
+        # ),
         "lr": trial.suggest_float(name="lr", low=0.00001, high=0.5, log=True),
         "wd": trial.suggest_float(name="wd", low=0.00001, high=0.5, log=True),
     }
@@ -168,6 +168,8 @@ def objective(
         "d_z": 2,
         "lamda_vae": 1,
         "lamda_combine": 1,
+        "dff": 32,
+        "embeding_extended": 16,
     }
 
     # Log fixed hyperparameters to the trial
@@ -321,7 +323,6 @@ class HyperparameterOptimization(CrossValidation):
         apply the final test, k best model from cv to
         this code only for case focus reg
         """
-
         # best trial
         best_trial = self.study.best_trial
         best_hyperparameters = best_trial.params
@@ -334,18 +335,18 @@ class HyperparameterOptimization(CrossValidation):
         normalize_x = fix_hyperparameters["normalize_x"]
         batch_size = fix_hyperparameters["batch_size"]
         num_heads = fix_hyperparameters["num_heads"]
-        d_ff = best_hyperparameters["d_ff"]
         p_drop = best_hyperparameters["p_drop"]
         n_layers_encoder = fix_hyperparameters["n_layers_encoder"]
         n_layers_decoder = fix_hyperparameters["n_layers_decoder"]
         compress_value_layer = fix_hyperparameters["compress_value_layer"]
-        embeding_extended = best_hyperparameters["embeding_extended"]
         d_regressor = fix_hyperparameters["d_regressor"]
         d_z = fix_hyperparameters["d_z"]
         lamda_vae = fix_hyperparameters["lamda_vae"]
         lamda_combine = fix_hyperparameters["lamda_combine"]
         print_out = fix_hyperparameters["print_out"]
         focus = fix_hyperparameters["focus"]
+        d_ff = fix_hyperparameters["d_ff"]
+        embeding_extended = fix_hyperparameters["embeding_extended"]
         cv = False
 
         # get the path pretrained model
