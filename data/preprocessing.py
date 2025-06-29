@@ -3,7 +3,6 @@ import os
 import re
 from tabulate import tabulate
 import numpy as np
-import plotly.graph_objects as go
 from sklearn.preprocessing import StandardScaler, MinMaxScaler
 from torch.utils.data import TensorDataset
 import torch
@@ -95,11 +94,11 @@ class Preprocessing:
             "FD001": self.operational_setting_columns
             + ["5", "9", "10", "14", "20", "22", "23"],
             "FD002": self.operational_setting_columns
-            + ["5", "9", "10", "14", "20", "22", "23"],  # ["17", "23"],
+            + ["5", "9", "10", "14", "20", "22", "23"],
             "FD003": self.operational_setting_columns
             + ["5", "9", "10", "14", "20", "22", "23"],
             "FD004": self.operational_setting_columns
-            + ["5", "9", "10", "14", "20", "22", "23"],  # ["17", "23"],
+            + ["5", "9", "10", "14", "20", "22", "23"],
         }
 
         return column_constant_dict
@@ -244,21 +243,21 @@ class Preprocessing:
                 ruls = np.array(
                     [n_rows - (i * hop_size + window_size) for i in range(n_windows)]
                 )
+
                 # ruls for test data
                 if (
                     indices_train is None and indices_val is None and idx_data == 1
                 ) or idx_data == 2:
                     ruls = ruls + df_test_rul.iloc[int(eng) - 1, 0]
 
+                # compare ruls with 125
                 ruls = np.minimum(ruls, 125)
-                # print("ruls shape:", ruls.shape)s
 
                 engs = [eng for _ in range(len(ruls))]
                 y = np.column_stack((engs, ruls))
 
                 # append to dict for train data
                 if idx_data == 0:
-                    # print("append train data")
                     X_train.append(windows)
                     y_train.append(y)
 
@@ -270,12 +269,11 @@ class Preprocessing:
 
                     if indices_val is None and indices_train is None:
 
-                        # print("append test final data scaler train, apply  test")
                         X_test_final.append(windows[-1])
                         y_test_final.append([eng, ruls[-1]])
 
                 elif idx_data == 2:
-                    # print("append test final data scaler train, apply on val and test")
+
                     X_test_final.append(windows[-1])
                     y_test_final.append([eng, ruls[-1]])
 
@@ -354,7 +352,6 @@ class Preprocessing:
 
         # engines
         engines = df_train_raw.iloc[:, 0].unique()
-        # engines = list(range(0, 10))
         n_engines = len(engines)
 
         # indices for k-fold cross-validation
