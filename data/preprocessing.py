@@ -177,10 +177,11 @@ class Preprocessing:
         # indexing train and test data
         if indices_train is not None and indices_val is not None:
 
-            # indexing for train and val data from train data
-            # print("indexing train val data")
+            # copy original data
             df_train_raw_original = df_train_raw
             df_test_raw_original = df_test_raw
+
+            # indexing train and val data
             df_train_raw = df_train_raw_original.iloc[indices_train, :]
             df_test_raw = df_train_raw_original.iloc[indices_val, :]
 
@@ -193,13 +194,11 @@ class Preprocessing:
 
         # normalize x
         if normalize_x:
-            # print("normalize train DATA")
             scaler = StandardScaler()
             df_train_raw.iloc[:, 2:] = scaler.fit_transform(df_train_raw.iloc[:, 2:])
             df_test_raw.iloc[:, 2:] = scaler.transform(df_test_raw.iloc[:, 2:])
 
             if indices_val is not None and indices_train is not None:
-                # print("normalize test data")
                 df_test_raw_original.iloc[:, 2:] = scaler.transform(
                     df_test_raw_original.iloc[:, 2:]
                 )
@@ -224,8 +223,6 @@ class Preprocessing:
 
                 # padding if n_rows smaller than window size
                 if n_rows < window_size:
-                    # print("padding", eng)
-                    # print("idx_data", idx_data)
                     n_cols = df_engine.shape[1]
                     df_pad = pd.DataFrame(
                         [[0] * (n_cols)] * (window_size - n_rows),
@@ -248,9 +245,11 @@ class Preprocessing:
                     [n_rows - (i * hop_size + window_size) for i in range(n_windows)]
                 )
                 # ruls for test data
-                ruls = (
-                    ruls + df_test_rul.iloc[int(eng) - 1, 0] if idx_data == 1 else ruls
-                )
+                if (
+                    indices_train is None and indices_val is None and idx_data == 1
+                ) or idx_data == 2:
+                    ruls = ruls + df_test_rul.iloc[int(eng) - 1, 0]
+
                 ruls = np.minimum(ruls, 125)
                 # print("ruls shape:", ruls.shape)s
 
@@ -265,10 +264,6 @@ class Preprocessing:
 
                 # append to dict for test data
                 elif idx_data == 1:
-                    # if len(list_df_data) == 2:
-                    #     print("append test data")
-                    # elif len(list_df_data) == 3:
-                    #     print("append val data")
 
                     X_test.append(windows)
                     y_test.append(y)
@@ -286,7 +281,6 @@ class Preprocessing:
 
             # concatnate for all engines in a same subset in train data
             if idx_data == 0:
-
                 X_train = np.vstack(X_train)
                 y_train = np.vstack(y_train)
 
@@ -296,16 +290,10 @@ class Preprocessing:
                 y_test = np.vstack(y_test)
 
                 if indices_val is None and indices_train is None:
-                    # print(
-                    #     "append test final data scaler train, apply on test 12331231313213123123"
-                    # )
                     X_test_final = np.array(X_test_final)
                     y_test_final = np.array(y_test_final)
 
             elif idx_data == 2:
-                # print(
-                #     "append test final data scaler train, apply on val and test 123213123131322131232131321"
-                # )
                 X_test_final = np.array(X_test_final)
                 y_test_final = np.array(y_test_final)
 
@@ -377,7 +365,8 @@ class Preprocessing:
             engines_val = np.random.choice(engines, size=size_val, replace=False)
             indices_val = np.where(np.isin(df_train_raw.iloc[:, 0], engines_val))[0]
 
-            engines_train = np.setdiff1d(engines, engines_val, assume_unique=True)
+            # engines_train = np.setdiff1d(engines, engines_val, assume_unique=True)
+            engines_train = [i for i in engines if i not in engines_val]
             indices_train = np.where(np.isin(df_train_raw.iloc[:, 0], engines_train))[0]
 
             # append indieces to list
@@ -425,12 +414,38 @@ if __name__ == "__main__":
             indices_train=indices_train,
             indices_val=indices_val,
         )
-        for i in windowing:
-            print(i.shape)
+        # print("train indices:", indices_train)
+        # print("val indices:", indices_val)
 
+        for idx, i in enumerate(windowing):
+            print(i.shape)
+            if idx in [2, 3]:
+
+                rul_true = i[:, -1]
+                unique, counts = np.unique(rul_true, return_counts=True)
+                print("counts:", counts)
+                print("unique:", unique)
+                print()
+        # break
         print()
 
+    print()
+    print()
+    print()
+    print()
+    print()
+
     windowing = preprocessing.windowing(name_subset=name_subset, normalize_x=True)
+    for idx, i in enumerate(windowing):
+
+        if idx in [2, 3, 5]:
+
+            rul_true = i[:, -1]
+            unique, counts = np.unique(rul_true, return_counts=True)
+            print("counts:", counts)
+            print("unique:", unique)
+            print()
+
     # for i in windowing:
     #     print(i.shape)
     # for i, j in load_raw_data[1].items():
