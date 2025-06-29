@@ -337,7 +337,7 @@ class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
             # prunning
             if cv and training_mode == True and focus == "reg":
                 trial.report(loss_regression_total, step=epochs * index_split + ep)
-                if trial.should_prune() or np.isnan(loss_regression_total):
+                if trial.should_prune():
                     print(
                         f"trial {trial.number} prunned at split {index_split} epoch {ep} with loss {loss_regression_total:.4f}"
                     )

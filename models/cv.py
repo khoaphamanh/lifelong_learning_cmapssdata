@@ -259,7 +259,10 @@ class HyperparameterOptimization(CrossValidation):
             directions = None
 
         # load pruner
-        prunner = optuna.pruners.MedianPruner()
+        prunner = optuna.pruners.MedianPruner(
+            n_startup_trials=20,
+            n_warmup_steps=10,
+        )
 
         # load study
         study_name = f"cv_{name_subset}"
