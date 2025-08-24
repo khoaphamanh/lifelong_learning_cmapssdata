@@ -1,10 +1,8 @@
 import torch
-import torch.nn as nn
 import numpy as np
 import random
 import os
-from torch.utils.data import Subset
-from train import LifeLongLearningCMAPSS
+from .train import LifeLongLearningCMAPSS
 import optuna
 import argparse
 from functools import partial
@@ -168,7 +166,7 @@ def objective(
         "d_z": 2,
         "lamda_vae": 1,
         "lamda_combine": 1,
-        "dff": 32,
+        "d_ff": 32,
         "embeding_extended": 16,
     }
 
