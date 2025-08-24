@@ -1,4 +1,4 @@
-from transformers_model import TransformerVAE
+from .transformers_model import TransformerVAE
 import torch
 import torch.nn as nn
 import numpy as np
@@ -6,12 +6,9 @@ import sys
 import os
 from torch.utils.data import DataLoader, Subset
 from torchinfo import summary
-from plot_plotly import PlotPlotly
+from .plot_plotly import PlotPlotly
 import wandb
 import optuna
-
-# add path from data preprocessing in data directory
-sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 from data.preprocessing import Preprocessing
 
 
