@@ -4,7 +4,7 @@ import torch.nn as nn
 import numpy as np
 import sys
 import os
-from torch.utils.data import DataLoader, Subset
+from torch.utils.data import DataLoader
 from torchinfo import summary
 from .plot_plotly import PlotPlotly
 import wandb

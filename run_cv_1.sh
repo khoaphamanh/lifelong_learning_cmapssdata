@@ -3,7 +3,7 @@
 #SBATCH --mail-user=phamanh@tnt.uni-hannover.de # only <UserName>@tnt.uni-hannover.de is allowed as mail address
 #SBATCH --mail-type=ALL             # Eine Mail wird bei Job-Start/Ende versendet
 #SBATCH --job-name=cv_cm_1     # Name unter dem der Job in der Job-History gespeichert wird
-#SBATCH --output=/home/phamanh/nobackup/lifelong_learning_cmapssdata/models/out_txt/out_cv_cm_1-%j.txt   # Logdatei für den merged STDOUT/STDERR output (%j wird durch slurm job-ID ersetzt)
+#SBATCH --output=/home/phamanh/nobackup/lifelong_learning_cmapssdata/out_txt/out_cv_cm_1-%j.txt   # Logdatei für den merged STDOUT/STDERR output (%j wird durch slurm job-ID ersetzt)
 
 #SBATCH --time=24:00:00             # Maximale Laufzeit des Jobs, bis Slurm diesen abbricht (HH:MM:SS)
 #SBATCH --partition=gpu_normal_stud   # Partition auf der gerechnet werden soll. Ohne Angabe des Parameters wird auf der
