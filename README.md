@@ -155,13 +155,13 @@ When you run the code, the script will:
 
 In this work, we plan to investigate whether a model can still perform the regression task effectively with only a very limited amount of data in the embedding space. The idea is structured into the following three stages:
 
-## Stage 1: Train a regression model and extract embedding statistics
+### Stage 1: Train a regression model and extract embedding statistics
 
 In the first stage, we train the model to predict the Remaining Useful Life (RUL) of each window for every engine. To achieve the best performance, this step should ideally involve hyperparameter optimization. Importantly, we also extract the embeddings (right before the regressor head). All the codes in this repostory already done until this step.
 
 For each label (RUL from 125 to 0), we compute the mean and standard deviation of its embeddings. This results in 126 pairs of statistics (mean and std, both having the same dimensionality as the embeddings). These statistics are the only data available for the next stage. The pretrained encoder and its hyperparameters will not be reused in later stages.
 
-## Stage 2: Sampling embeddings and reconstructing windows
+### Stage 2: Sampling embeddings and reconstructing windows
 
 From the 126 mean/std pairs, we generate embeddings for each label using sampling strategies such as Gaussian sampling or mixup. These sampled embeddings are then fed into a Decoder, which reconstructs windows back into the original feature space.
 
@@ -173,7 +173,7 @@ Initially, we intended to jointly optimize three losses: regression loss, recons
 
 These two objectives conflict fundamentally, making joint optimization unstable. Therefore, in Stage 2 we focus solely on generating windows from sampled embeddings.
 
-Stage 3: Regression with generated windows
+### Stage 3: Regression with generated windows
 
 Finally, we train a new regression model using the generated windows and their corresponding labels, then validate it on the real test data.
 
