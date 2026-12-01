@@ -1,970 +1,474 @@
-from .transformers_model import TransformerVAE
+"""Training and evaluation loop of the transformer VAE on one CMAPSS subset."""
+
+import os
+from dataclasses import asdict, dataclass
+from typing import Optional
+
+import numpy as np
+import optuna
 import torch
 import torch.nn as nn
-import numpy as np
-import sys
-import os
+import wandb
 from torch.utils.data import DataLoader
 from torchinfo import summary
-from .plot_plotly import PlotPlotly
-import wandb
-import optuna
+
 from data.preprocessing import Preprocessing
+
+from .plot_plotly import PlotPlotly
+from .transformers_model import TransformerVAE
+
+# losses reported after every pass over a data loader
+LOSS_NAMES = ("combined", "regression", "rmse", "vae", "reconstruction", "kl")
+
+
+@dataclass
+class TrainConfig:
+    """Hyperparameters of one training run.
+
+    The defaults are the fixed settings of the hyperparameter search, in which
+    ``p_drop``, ``lr`` and ``wd`` are tuned.
+
+    Attributes:
+        window_size: Cycles per window.
+        hop_size: Step between two consecutive windows.
+        normalize_x: Standardize the features with train statistics.
+        batch_size: Batch size.
+        num_heads: Number of attention heads.
+        d_ff: Hidden size of the feed-forward networks.
+        p_drop: Dropout probability.
+        n_layers_encoder: Number of encoder layers.
+        n_layers_decoder: Number of decoder layers.
+        compress_value_layer: Apply tanh to the latent vector.
+        embedding_extended: Feature size inside the transformer; ``None`` keeps
+            the number of input features.
+        d_z: Latent size.
+        lr: Learning rate of Adam.
+        wd: Weight decay of Adam.
+        lambda_vae: Weight of the KL term in the VAE loss.
+        lambda_combine: Weight of the regression loss in the combined loss.
+        epochs: Number of training epochs.
+        focus: Loss to optimize: ``"reg"`` (regression), ``"vae"``
+            (reconstruction and KL) or ``None`` (both).
+    """
+
+    window_size: int = 30
+    hop_size: int = 1
+    normalize_x: bool = True
+    batch_size: int = 256
+    num_heads: int = 2
+    d_ff: int = 32
+    p_drop: float = 0.1
+    n_layers_encoder: int = 2
+    n_layers_decoder: int = 2
+    compress_value_layer: bool = True
+    embedding_extended: Optional[int] = 16
+    d_z: int = 2
+    lr: float = 0.001
+    wd: float = 0.001
+    lambda_vae: float = 1.0
+    lambda_combine: float = 1.0
+    epochs: int = 100
+    focus: Optional[str] = "reg"
+
+
+@dataclass
+class EpochResult:
+    """Outputs of one pass over a data loader.
+
+    Attributes:
+        engines: Engine id of every sample.
+        y_true: True RUL of every sample.
+        y_pred: Predicted RUL of every sample.
+        z: Latent vector of every sample, shape (n_samples, d_z).
+        z_compressed: Latent vector after the optional tanh.
+        losses: Mean loss of the pass for every name in ``LOSS_NAMES``.
+    """
+
+    engines: np.ndarray
+    y_true: np.ndarray
+    y_pred: np.ndarray
+    z: np.ndarray
+    z_compressed: np.ndarray
+    losses: dict
 
 
 class LifeLongLearningCMAPSS(Preprocessing, PlotPlotly):
-    def __init__(self, name_subset):
+    """Train and evaluate a ``TransformerVAE`` on one CMAPSS subset.
+
+    Args:
+        name_subset: Subset name, e.g. ``"FD001"``.
+        path_output: Root directory for checkpoints
+            (``pretrained_models/<subset>``) and html plots (``plots``);
+            defaults to the ``models`` directory.
+    """
+
+    def __init__(self, name_subset, path_output=None):
+        path_output = path_output or os.path.dirname(os.path.abspath(__file__))
         Preprocessing.__init__(self)
-        PlotPlotly.__init__(self)
+        PlotPlotly.__init__(self, os.path.join(path_output, "plots"))
         self.name_subset = name_subset
 
-        # path model directory
-        self.path_models_directory = os.path.dirname(os.path.abspath(__file__))
-        self.directory_pretrained_models = "pretrained_models"
-
-        # path of the name file
-        self.path_pretrained_models_name_subset = os.path.join(
-            self.path_models_directory,
-            self.directory_pretrained_models,
-            self.name_subset,
+        # checkpoints of this subset
+        self.path_pretrained_models = os.path.join(
+            path_output, "pretrained_models", name_subset
         )
-        os.makedirs(self.path_pretrained_models_name_subset, exist_ok=True)
+        os.makedirs(self.path_pretrained_models, exist_ok=True)
 
         # device
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-        if torch.cuda.is_available():
-            self.name_gpu = torch.cuda.get_device_name(0)
-            self.n_gpus = torch.cuda.device_count()
-            self.vram = (
-                torch.cuda.get_device_properties(0).total_memory / 1024 / 1024 / 1024
-            )
-        else:
-            self.name_gpu = None
-            self.n_gpus = None
-            self.vram = None
-
-    def load_data(
-        self,
-        window_size=30,
-        hop_size=1,
-        normalize_x=False,
-        indices_train=None,
-        indices_val=None,
-    ):
-        """
-        load data in TensorDataset format
-        """
-        # load X and y
-        (
-            X_train,
-            X_test,
-            y_train,
-            y_test,
-            X_test_final,
-            y_test_final,
-            indices_train,
-            indices_val,
-        ) = self.windowing(
-            name_subset=self.name_subset,
-            window_size=window_size,
-            hop_size=hop_size,
-            normalize_x=normalize_x,
-            indices_train=indices_train,
-            indices_val=indices_val,
-        )
-
-        # load data in tensor format
-        dataset_train = self.load_data_tensor(X=X_train, y=y_train)
-        dataset_test = self.load_data_tensor(X=X_test, y=y_test)
-        dataset_test_final = self.load_data_tensor(X=X_test_final, y=y_test_final)
-
-        return (
-            dataset_train,
-            dataset_test,
-            dataset_test_final,
-            indices_train,
-            indices_val,
-        )
-
-    def load_model(
-        self,
-        seq_length,
-        compress_value_layer,
-        embeding_extended,
-        d_model,
-        num_heads,
-        d_ff,
-        p_drop,
-        n_layers_encoder,
-        n_layers_decoder,
-        d_regressor,
-        d_z,
-    ):
-        """
-        transformer model for regression
-        """
-        model = TransformerVAE(
-            compress_value_layer=compress_value_layer,
-            embedding_extended=embeding_extended,
-            seq_length=seq_length,
-            d_model=d_model,
-            num_heads=num_heads,
-            d_ff=d_ff,
-            p_drop=p_drop,
-            n_layers_encoder=n_layers_encoder,
-            n_layers_decoder=n_layers_decoder,
-            d_regressor=d_regressor,
-            d_z=d_z,
-        )
-
-        return model
-
-    def dictionary_hyperparameters(self, **kwargs):
-        """
-        return the hyperparameters as dictionary
-        """
-        return kwargs
-
-    def save_model(self, path_model, state_dict, dictionnary_model):
-        """
-        save the model
-        """
-        # dictionary so save
-        saved_file = {
-            "dictionary_model": dictionnary_model,
-            "state_dict": state_dict,
+        self.device_info = {
+            "device": str(self.device),
+            "name_gpu": (
+                torch.cuda.get_device_name(0) if torch.cuda.is_available() else None
+            ),
+            "n_gpus": torch.cuda.device_count(),
         }
-        torch.save(saved_file, path_model)
+
+    def load_data(self, config, indices_train=None, indices_val=None):
+        """Build the train, test (or validation) and final-test datasets.
+
+        Every dataset yields ``(X, y)`` with ``X`` of shape (window_size,
+        n_features) and ``y = [engine, RUL]``.
+
+        Args:
+            config: ``TrainConfig`` with the windowing settings.
+            indices_train: Train rows of a cross-validation split.
+            indices_val: Validation rows of a cross-validation split.
+
+        Returns:
+            Tuple ``(dataset_train, dataset_test, dataset_test_final)``.
+        """
+        X_train, X_test, y_train, y_test, X_test_final, y_test_final = self.windowing(
+            self.name_subset,
+            config.window_size,
+            config.hop_size,
+            config.normalize_x,
+            indices_train,
+            indices_val,
+        )
+        return (
+            self.load_data_tensor(X_train, y_train),
+            self.load_data_tensor(X_test, y_test),
+            self.load_data_tensor(X_test_final, y_test_final),
+        )
+
+    @staticmethod
+    def load_model(config, d_model):
+        """Create a ``TransformerVAE`` for inputs with ``d_model`` features."""
+        return TransformerVAE(
+            seq_length=config.window_size,
+            d_model=d_model,
+            num_heads=config.num_heads,
+            d_ff=config.d_ff,
+            p_drop=config.p_drop,
+            n_layers_encoder=config.n_layers_encoder,
+            n_layers_decoder=config.n_layers_decoder,
+            d_z=config.d_z,
+            compress_value_layer=config.compress_value_layer,
+            embedding_extended=config.embedding_extended,
+        )
+
+    def path_checkpoint(self, trial_number=None, index_split=None):
+        """Return ``trial_<n>_index_split_<k>.pth`` in cv, else ``final_model.pth``."""
+        if trial_number is None:
+            name = "final_model"
+        else:
+            name = f"trial_{trial_number}_index_split_{index_split}"
+        return os.path.join(self.path_pretrained_models, f"{name}.pth")
+
+    @staticmethod
+    def save_model(path_model, model, dictionary_model):
+        """Save the state dict together with the run information."""
+        torch.save(
+            {"dictionary_model": dictionary_model, "state_dict": model.state_dict()},
+            path_model,
+        )
         print("model state dict saved at", path_model)
 
-    def rmse(self, y_true, y_pred):
-        """
-        calculate the root mean square error
-        """
+    @staticmethod
+    def rmse(y_true, y_pred):
+        """Root mean squared error."""
         return np.sqrt(np.mean((y_true - y_pred) ** 2))
 
-    def create_name(self, end, **kwargs):
+    def run_epoch(self, model, dataloader, config, optimizer=None):
+        """Run one pass over ``dataloader``; trains if an optimizer is given.
+
+        Losses per batch: MAE for regression and reconstruction, the KL
+        divergence summed over the batch, ``vae = reconstruction + lambda_vae *
+        kl`` and ``combined = lambda_combine * regression + vae``. With
+        ``focus="reg"`` the VAE part is left out of ``combined`` and reported
+        as 0; with ``focus="vae"`` the regression part is. Reported losses are
+        the mean over batches, the RMSE is computed over all samples.
+
+        Args:
+            model: The model.
+            dataloader: Loader yielding ``(X, y)`` with ``y = [engine, RUL]``.
+            config: ``TrainConfig`` with the loss weights and focus.
+            optimizer: Optimizer for training; ``None`` evaluates.
+
+        Returns:
+            ``EpochResult`` of the pass.
         """
-        create name of the the plot with format html
-        """
-        # Create parts like "key_value" for each item in kwargs
-        cv = kwargs["cv"]
+        training = optimizer is not None
+        model.train(training)
+        l1_loss = nn.L1Loss()
 
-        # if cv
-        if cv:
-            trial = kwargs["trial"]
-            trial_number = trial.number
-            index_split = kwargs["index_split"]
-            parts = [f"trial_{trial_number}", f"index_split_{index_split}"]
-        else:
-            parts = ["final_model"]
-
-        # Join all parts with an underscore
-        name = "_".join(parts)
-
-        # Add .html at the end
-        name_file = f"{name}.{end}"
-
-        # path of the pretrained model
-        path = os.path.join(
-            self.path_pretrained_models_name_subset,
-            name_file,
+        sums = dict.fromkeys(
+            ("combined", "regression", "vae", "reconstruction", "kl"), 0.0
         )
-
-        return path
-
-    def iteration_loop(
-        self,
-        model: TransformerVAE,
-        dataloader,
-        optimizer,
-        ep,
-        dictionary_model,
-        lamda_combine=0.5,
-        lamda_vae=-0.5,
-        training_mode=True,
-        print_out=False,
-        kind_data="train",
-        focus=None,
-    ):
-        """
-        iteration loop in each epoch in training mode or evaluation mode
-        """
-        loss = nn.L1Loss()
-        if training_mode:
-            model.train()
-            mode = torch.enable_grad()
-
-        else:
-            model.eval()
-            mode = torch.no_grad()
-
-        with mode:
-            # loss total
-            loss_regression_total = 0
-            loss_reconstruction_total = 0
-            loss_kl_total = 0
-            loss_vae_total = 0
-            loss_combined_total = 0
-
-            # hyperparameters
-            d_z = dictionary_model["d_z"]
-            batch_size = dictionary_model["batch_size"]
-            ep = 0 if ep is None else ep
-            n_instances = dictionary_model[f"n_instances_{kind_data}"]
-            cv = dictionary_model["cv"]
-            trial = dictionary_model["trial"]
-            epochs = dictionary_model["epochs"]
-            index_split = dictionary_model["index_split"]
-
-            # saved array
-            array_engines = np.empty(shape=(n_instances))
-            array_y_true = np.empty(shape=(n_instances))
-            array_y_pred = np.empty(shape=(n_instances))
-            array_z = np.empty(shape=(n_instances, d_z))
-            array_z_ = np.empty(shape=(n_instances, d_z))
-
-            for iter_mode, (X, y) in enumerate(dataloader):
-
-                # engines
-                engines = y[:, 0]
-                y = y[:, 1]
-
-                # to device
-                X = X.to(self.device)
-                y = y.to(self.device)
-
-                # forward pass
-                X_, y_pred, z, z_, mean, log_var = model(X)
-
-                # calculate the loss regression
-                loss_regression_this_batch = loss(y_pred, y)
-                loss_regression_total = (
-                    loss_regression_total + loss_regression_this_batch.item()
-                )
-
-                # calculate the loss vae
-                loss_reconstruction_this_batch = loss(X_, X)
-                loss_reconstruction_total = (
-                    loss_reconstruction_total + loss_reconstruction_this_batch.item()
-                )
-
-                loss_kl_this_batch = -0.5 * torch.sum(
-                    1 + log_var - mean**2 - torch.exp(log_var)
-                )
-                loss_kl_total = loss_kl_total + loss_kl_this_batch.item()
-
-                loss_vae_this_batch = (
-                    loss_reconstruction_this_batch + lamda_vae * loss_kl_this_batch
-                )
-
-                # calculate the loss vae
-                loss_vae_total = loss_vae_total + loss_vae_this_batch.item()
-
-                # focus on regression or vae
-                if focus == "reg":
-                    loss_vae_this_batch = 0
-                    loss_vae_total = 0
-                elif focus == "vae":
-                    loss_regression_this_batch = 0
-                    loss_regression_total = 0
-
-                # calculate loss combined
-                loss_combined_this_batch = (
-                    lamda_combine * loss_regression_this_batch + loss_vae_this_batch
-                )
-                loss_combined_total = (
-                    loss_combined_total + loss_combined_this_batch.item()
-                )
-
-                # train if in training mode:
-                if training_mode:
-
-                    # zero grad
-                    optimizer.zero_grad()
-
-                    # backward
-                    loss_combined_this_batch.backward()
-
-                    # update weights
-                    optimizer.step()
-
-                # indexing to array
-                array_engines[
-                    iter_mode * batch_size : iter_mode * batch_size + len(X)
-                ] = (engines.detach().cpu().numpy())
-                array_y_pred[
-                    iter_mode * batch_size : iter_mode * batch_size + len(X)
-                ] = (y_pred.detach().cpu().numpy())
-                array_y_true[
-                    iter_mode * batch_size : iter_mode * batch_size + len(X)
-                ] = (y.detach().cpu().numpy())
-                array_z[iter_mode * batch_size : iter_mode * batch_size + len(X)] = (
-                    z.detach().cpu().numpy()
-                )
-                array_z_[iter_mode * batch_size : iter_mode * batch_size + len(X)] = (
-                    z_.detach().cpu().numpy()
-                )
-
-            # calculate the mean loss normalize
-            loss_regression_total = loss_regression_total / len(dataloader)
-            loss_rmse_total = self.rmse(array_y_true, array_y_pred)
-
-            loss_vae_total = loss_vae_total / len(dataloader)
-            loss_reconstruction_total = loss_reconstruction_total / len(dataloader)
-            loss_kl_total = loss_kl_total / len(dataloader)
-
-            loss_combined_total = loss_combined_total / len(dataloader)
-
-            # report the loss to wandb
-            if wandb.run is not None:
-                kind_data = "val" if kind_data == "test" and cv else kind_data
-                log_dict = {
-                    f"{kind_data}/loss_combined": loss_combined_total,
-                    f"{kind_data}/loss_regression": loss_regression_total,
-                    f"{kind_data}/loss_rmse": loss_rmse_total,
-                    f"{kind_data}/loss_vae": loss_vae_total,
-                    f"{kind_data}/loss_reconstruction": loss_reconstruction_total,
-                    f"{kind_data}/loss_kl": loss_kl_total,
-                }
-
-                if wandb.run is not None:
-                    wandb.log(log_dict, step=ep)
-
-            # prunning
-            if cv and training_mode == True and focus == "reg":
-                trial.report(loss_regression_total, step=epochs * index_split + ep)
-                if trial.should_prune() or np.isnan(loss_regression_total):
-                    print(
-                        f"trial {trial.number} prunned at split {index_split} epoch {ep} with loss {loss_regression_total:.4f}"
-                    )
-
-                    # finish the wandb run
-                    wandb.finish()
-
-                    raise optuna.exceptions.TrialPruned()
-
-            # report the loss
-            if print_out:
-                # report the loss
-                print(
-                    f"Epoch {ep:<3} | {kind_data:<10} | Loss: {loss_combined_total:>8.4f} | MAE: {loss_regression_total:>8.4f} | RMSE: {loss_rmse_total:>8.4f} | VAE: {loss_vae_total:>8.4f} | Res: {loss_reconstruction_total:>8.4f} | KL: {loss_kl_total:>8.4f}"
-                )
-                if kind_data == "test_final":
-                    print()
-
-        return (
-            array_engines,
-            array_y_pred,
-            array_y_true,
-            array_z,
-            array_z_,
-            loss_combined_total,
-            loss_regression_total,
-            loss_rmse_total,
-            loss_vae_total,
-            loss_reconstruction_total,
-            loss_kl_total,
-        )
-
-    def prepair_before_training(
-        self,
-        dataset_train,
-        dataset_test,
-        dataset_test_final,
-        d_model,
-        model,
-        window_size=30,
-        hop_size=1,
-        normalize_x=True,
-        indices_train=None,
-        indices_val=None,
-        batch_size=256,
-        num_heads=2,
-        d_ff=16,
-        p_drop=0.1,
-        n_layers_encoder=1,
-        n_layers_decoder=1,
-        compress_value_layer=False,
-        embeding_extended=None,
-        d_regressor=1,
-        lamda_vae=1,
-        lamda_combine=1,
-        d_z=8,
-        lr=0.001,
-        wd=0.001,
-        epochs=20,
-        cv=False,
-        focus=None,
-        index_split=None,
-        n_splits=None,
-        trial=None,
-    ):
-        """
-        load data and model before training
-        """
-
-        # hyperparameters
-        hyperparameters = self.dictionary_hyperparameters(
-            name_subset=self.name_subset,
-            window_size=window_size,
-            hop_size=hop_size,
-            normalize_x=normalize_x,
-            batch_size=batch_size,
-            d_model=d_model,
-            num_heads=num_heads,
-            d_ff=d_ff,
-            p_drop=p_drop,
-            n_layers_encoder=n_layers_encoder,
-            n_layers_decoder=n_layers_decoder,
-            compress_value_layer=compress_value_layer,
-            embeding_extended=embeding_extended,
-            d_regressor=d_regressor,
-            lamda_vae=lamda_vae,
-            lamda_combine=lamda_combine,
-            lr=lr,
-            wd=wd,
-            d_z=d_z,
-            epochs=epochs,
-            cv=cv,
-            focus=focus,
-            index_split=index_split,
-            n_splits=n_splits,
-            trial=trial,
-            trial_number=None if not cv else trial.number,
-        )
-
-        # data configuration
-        n_iterations_train = np.ceil(len(dataset_train) / batch_size)
-        n_iterations_test = np.ceil(len(dataset_test) / batch_size)
-        n_iterations_test_final = np.ceil(len(dataset_test_final) / batch_size)
-        configurations_data = self.dictionary_hyperparameters(
-            indices_train=indices_train,
-            indices_val=indices_val,
-            n_instances_train=len(dataset_train),
-            n_instances_test=len(dataset_test),
-            n_instances_test_final=len(dataset_test_final),
-            n_iterations_train=n_iterations_train,
-            n_iterations_test=n_iterations_test,
-            n_iterations_test_final=n_iterations_test_final,
-        )
-
-        # model configuration
-        name_model = self.create_name(
-            end=self.end_pth,
-            **hyperparameters,
-        )
-
-        all_params = sum(p.numel() for p in model.parameters())
-        trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
-        configurations_model = self.dictionary_hyperparameters(
-            all_params=all_params,
-            trainable_params=trainable_params,
-            name_model=name_model,
-            device=self.device,
-            name_gpu=self.name_gpu,
-            vram=self.vram,
-            n_gpus=self.n_gpus,
-        )
-
-        # concat all dictionary
-        dictionary_model = {
-            **hyperparameters,
-            **configurations_model,
-            **configurations_data,
+        outputs = {
+            key: [] for key in ("engines", "y_true", "y_pred", "z", "z_compressed")
         }
 
-        return dictionary_model
+        with torch.set_grad_enabled(training):
+            for X, y in dataloader:
+                engines, y = y[:, 0], y[:, 1]
+                X, y = X.to(self.device), y.to(self.device)
+                X_rec, y_pred, z, z_compressed, mean, log_var = model(X)
+
+                # losses
+                loss_regression = l1_loss(y_pred, y)
+                loss_reconstruction = l1_loss(X_rec, X)
+                loss_kl = -0.5 * torch.sum(1 + log_var - mean**2 - torch.exp(log_var))
+                loss_vae = loss_reconstruction + config.lambda_vae * loss_kl
+                if config.focus == "reg":
+                    loss_combined = config.lambda_combine * loss_regression
+                elif config.focus == "vae":
+                    loss_combined = loss_vae
+                else:
+                    loss_combined = config.lambda_combine * loss_regression + loss_vae
+
+                if training:
+                    optimizer.zero_grad()
+                    loss_combined.backward()
+                    optimizer.step()
+
+                # accumulate losses and per-sample outputs
+                sums["combined"] += loss_combined.item()
+                sums["regression"] += loss_regression.item()
+                sums["vae"] += loss_vae.item()
+                sums["reconstruction"] += loss_reconstruction.item()
+                sums["kl"] += loss_kl.item()
+                for key, value in zip(outputs, (engines, y, y_pred, z, z_compressed)):
+                    outputs[key].append(value.detach().cpu().numpy())
+
+        outputs = {
+            key: np.concatenate(values).astype(np.float64)
+            for key, values in outputs.items()
+        }
+        losses = {name: total / len(dataloader) for name, total in sums.items()}
+        losses["rmse"] = self.rmse(outputs["y_true"], outputs["y_pred"])
+
+        # the left-out part is reported as 0
+        if config.focus == "reg":
+            losses["vae"] = 0.0
+        elif config.focus == "vae":
+            losses["regression"] = 0.0
+
+        return EpochResult(
+            **outputs, losses={name: losses[name] for name in LOSS_NAMES}
+        )
+
+    @staticmethod
+    def log_losses(result, kind_data, epoch, print_out):
+        """Log the losses of one pass to wandb and optionally print them."""
+        losses = result.losses
+        if wandb.run is not None:
+            wandb.log(
+                {f"{kind_data}/loss_{name}": value for name, value in losses.items()},
+                step=epoch,
+            )
+        if print_out:
+            print(
+                f"Epoch {epoch:<3} | {kind_data:<10} | Loss: {losses['combined']:>8.4f} "
+                f"| MAE: {losses['regression']:>8.4f} | RMSE: {losses['rmse']:>8.4f} "
+                f"| VAE: {losses['vae']:>8.4f} | Res: {losses['reconstruction']:>8.4f} "
+                f"| KL: {losses['kl']:>8.4f}"
+            )
+            if kind_data == "test_final":
+                print()
+
+    def make_figures(self, results, cv):
+        """Build the latent-space and RUL figures of one epoch.
+
+        Args:
+            results: ``EpochResult`` per data kind (``train``, ``test`` and,
+                outside cross-validation, ``test_final``).
+            cv: Label the evaluation data as validation.
+
+        Returns:
+            Dict mapping the wandb key suffix to the plotly figure.
+        """
+        train, test = results["train"], results["test"]
+        rmse_test_final = results["test_final"].losses["rmse"] if not cv else None
+
+        figures = {}
+        for name_z, compressed in (("z", False), ("z_", True)):
+            for name_color, color_true in (("pred", False), ("true", True)):
+                figures[f"{name_z}_value_color_{name_color}"] = self.plot_z_train_test(
+                    train, test, cv, compressed=compressed, color_true=color_true
+                )
+        figures["rul_predictions"] = self.plot_rul_prediction(
+            train, test, cv, rmse_test_final
+        )
+        return figures
+
+    @staticmethod
+    def wandb_figure(fig, cv):
+        """Wrap a figure for wandb: a png image in cv (lighter), else interactive."""
+        return wandb.Image(PlotPlotly.to_image(fig)) if cv else wandb.Plotly(fig)
 
     def regression_and_reconstruct(
         self,
-        dataset_train,
-        dataset_test,
-        dataset_test_final,
-        project=None,
-        window_size=30,
-        hop_size=1,
-        normalize_x=True,
+        config,
+        datasets=None,
         indices_train=None,
         indices_val=None,
-        batch_size=256,
-        num_heads=2,
-        d_ff=16,
-        p_drop=0.1,
-        n_layers_encoder=1,
-        n_layers_decoder=1,
-        compress_value_layer=False,
-        embeding_extended=None,
-        d_regressor=1,
-        d_z=8,
-        lr=0.001,
-        wd=0.0001,
-        lamda_vae=1,
-        lamda_combine=1,
-        epochs=20,
-        print_out=False,
-        cv=False,
-        index_split=None,
-        n_splits=None,
+        project=None,
         trial=None,
-        focus=None,
+        index_split=None,
+        print_out=False,
         save_plot=False,
     ):
+        """Train a model and evaluate it after every epoch.
+
+        Without ``trial`` (final training) the full train file is used and the
+        model is evaluated on the test data and on the final-test windows. With
+        ``trial`` (cross-validation) the datasets of one split are passed in,
+        the evaluation data is the validation split, and with ``focus="reg"``
+        the trial is pruned on the train MAE.
+
+        Args:
+            config: ``TrainConfig`` of the run.
+            datasets: ``(train, val, test_final)`` datasets of a cv split;
+                ``None`` loads the full train/test split.
+            indices_train: Train rows of the split, stored in the checkpoint.
+            indices_val: Validation rows of the split, stored in the checkpoint.
+            project: wandb project; ``None`` disables logging.
+            trial: Optuna trial in cross-validation.
+            index_split: Index of the cv split.
+            print_out: Print the losses of every epoch.
+            save_plot: Write the figures of the last epoch as html.
+
+        Returns:
+            Tuple ``(test, test_final)`` of ``EpochResult`` from the last epoch;
+            ``test_final`` is ``None`` in cross-validation.
+
+        Raises:
+            optuna.TrialPruned: If the pruner stops the trial.
         """
-        regression
-        """
+        cv = trial is not None
+        if datasets is None:
+            datasets = self.load_data(config)
+        dataset_train, dataset_test, dataset_test_final = datasets
 
-        # check if cv, if not load all data
-        if not cv:
-
-            # load dataset
-            (
-                dataset_train,
-                dataset_test,
-                dataset_test_final,
-                indices_train,
-                indices_val,
-            ) = self.load_data(
-                window_size=window_size,
-                hop_size=hop_size,
-                normalize_x=normalize_x,
-            )
-
-        # load model
+        # model
         d_model = dataset_train.tensors[0].shape[-1]
-
-        model = self.load_model(
-            compress_value_layer=compress_value_layer,
-            embeding_extended=embeding_extended,
-            d_model=d_model,
-            num_heads=num_heads,
-            d_ff=d_ff,
-            p_drop=p_drop,
-            n_layers_encoder=n_layers_encoder,
-            n_layers_decoder=n_layers_decoder,
-            d_regressor=d_regressor,
-            seq_length=window_size,
-            d_z=d_z,
-        )
+        model = self.load_model(config, d_model)
         if not cv:
             summary(model)
 
-        # dataloader
-        dataloader_train = DataLoader(
-            dataset=dataset_train, batch_size=batch_size, shuffle=True
-        )
-        dataloader_test = DataLoader(
-            dataset=dataset_test, batch_size=batch_size, shuffle=True
-        )
-        dataloader_test_final = (
-            DataLoader(dataset=dataset_test_final, batch_size=batch_size, shuffle=True)
-            if not cv
-            else None
-        )
-
-        # prepair before training
-        dictionary_model = self.prepair_before_training(
-            dataset_train=dataset_train,
-            dataset_test=dataset_test,
-            dataset_test_final=dataset_test_final,
-            model=model,
-            d_model=d_model,
-            window_size=window_size,
-            hop_size=hop_size,
-            normalize_x=normalize_x,
-            indices_train=indices_train,
-            indices_val=indices_val,
-            batch_size=batch_size,
-            num_heads=num_heads,
-            d_ff=d_ff,
-            p_drop=p_drop,
-            n_layers_encoder=n_layers_encoder,
-            n_layers_decoder=n_layers_decoder,
-            compress_value_layer=compress_value_layer,
-            embeding_extended=embeding_extended,
-            d_regressor=d_regressor,
-            lamda_vae=lamda_vae,
-            lamda_combine=lamda_combine,
-            lr=lr,
-            wd=wd,
-            epochs=epochs,
-            focus=focus,
-            d_z=d_z,
-            cv=cv,
-            index_split=index_split,
-            n_splits=n_splits,
-            trial=trial,
-        )
-        # print out the dictionary model
-        for key, value in dictionary_model.items():
-            print(f"{key}: {value}")
-
-        # init wandb
-        if project is not None:
-            name_run = (
-                f"trial_{trial.number}_split_{index_split}" if cv else f"trial_final"
+        # data loaders, evaluated in the order train, test, test_final
+        loaders = {
+            "train": DataLoader(
+                dataset_train, batch_size=config.batch_size, shuffle=True
+            ),
+            "test": DataLoader(
+                dataset_test, batch_size=config.batch_size, shuffle=True
+            ),
+        }
+        if not cv:
+            loaders["test_final"] = DataLoader(
+                dataset_test_final, batch_size=config.batch_size, shuffle=True
             )
+
+        # run information, logged and stored in the checkpoint
+        info = {
+            "name_subset": self.name_subset,
+            **asdict(config),
+            "d_model": d_model,
+            "trial_number": trial.number if cv else None,
+            "index_split": index_split,
+            "n_params": sum(p.numel() for p in model.parameters()),
+            "n_instances_train": len(dataset_train),
+            "n_instances_test": len(dataset_test),
+            "n_instances_test_final": len(dataset_test_final),
+            **self.device_info,
+        }
+        print(", ".join(f"{key}: {value}" for key, value in info.items()))
+
+        if project is not None:
             wandb.init(
                 project=project,
-                name=name_run,
-                config={"hyperparameters_and_configuations": dictionary_model},
+                name=(
+                    f"trial_{trial.number}_split_{index_split}" if cv else "trial_final"
+                ),
+                config=info,
                 settings=wandb.Settings(code_dir=self.path_mother_directory),
             )
             wandb.run.log_code(self.path_mother_directory)
 
-        # model to device
         model = model.to(self.device)
+        optimizer = torch.optim.Adam(
+            model.parameters(), lr=config.lr, weight_decay=config.wd
+        )
+        history = {
+            kind: {name: [] for name in LOSS_NAMES}
+            for kind in ("train", "test", "test_final")
+        }
 
-        # ptimizer
-        optimizer = torch.optim.Adam(params=model.parameters(), lr=lr, weight_decay=wd)
-
-        # init the saved lists
-        list_loss_combined_train = []
-        list_loss_combined_test = []
-
-        list_loss_regression_train = []
-        list_loss_regression_test = []
-
-        list_loss_rmse_train = []
-        list_loss_rmse_test = []
-
-        list_loss_vae_train = []
-        list_loss_vae_test = []
-
-        list_loss_reconstruction_train = []
-        list_loss_reconstruction_test = []
-
-        list_loss_kl_train = []
-        list_loss_kl_test = []
-
-        list_loss_rmse_final_test = []
-
-        # epoch loop
-        for ep in range(epochs):
-
-            # training mode
-            (
-                array_engines_train,
-                array_y_pred_train,
-                array_y_true_train,
-                array_z_train,
-                array_z__train,
-                loss_combined_total_train,
-                loss_regression_total_train,
-                loss_rmse_total_train,
-                loss_vae_total_train,
-                loss_reconstruction_total_train,
-                loss_kl_total_train,
-            ) = self.iteration_loop(
-                model=model,
-                dataloader=dataloader_train,
-                optimizer=optimizer,
-                ep=ep,
-                dictionary_model=dictionary_model,
-                lamda_vae=lamda_vae,
-                lamda_combine=lamda_combine,
-                training_mode=True,
-                print_out=print_out,
-                kind_data="train",
-                focus=focus,
-            )
-
-            # eval mode
-            (
-                array_engines_test,
-                array_y_pred_test,
-                array_y_true_test,
-                array_z_test,
-                array_z__test,
-                loss_combined_total_test,
-                loss_regression_total_test,
-                loss_rmse_total_test,
-                loss_vae_total_test,
-                loss_reconstruction_total_test,
-                loss_kl_total_test,
-            ) = self.iteration_loop(
-                model=model,
-                dataloader=dataloader_test,
-                optimizer=optimizer,
-                ep=ep,
-                dictionary_model=dictionary_model,
-                lamda_vae=lamda_vae,
-                lamda_combine=lamda_combine,
-                training_mode=False,
-                print_out=print_out,
-                kind_data="test",
-                focus=focus,
-            )
-
-            # test final
-            if not cv:
-                (
-                    _,
-                    _,
-                    _,
-                    _,
-                    _,
-                    _,
-                    _,
-                    loss_rmse_total_final_test,
-                    _,
-                    _,
-                    _,
-                ) = self.iteration_loop(
-                    model=model,
-                    dataloader=dataloader_test_final,
-                    optimizer=optimizer,
-                    ep=ep,
-                    dictionary_model=dictionary_model,
-                    lamda_vae=lamda_vae,
-                    lamda_combine=lamda_combine,
-                    training_mode=False,
-                    print_out=print_out,
-                    kind_data="test_final",
-                    focus=focus,
+        for epoch in range(config.epochs):
+            results = {}
+            for kind_data, loader in loaders.items():
+                training = kind_data == "train"
+                results[kind_data] = self.run_epoch(
+                    model, loader, config, optimizer if training else None
                 )
-            else:
-                loss_rmse_total_final_test = None
+                kind_log = "val" if cv and kind_data == "test" else kind_data
+                self.log_losses(results[kind_data], kind_log, epoch, print_out)
 
-            # append the loss to the lists
-            list_loss_combined_train.append(loss_combined_total_train)
-            list_loss_combined_test.append(loss_combined_total_test)
+                # prune on the train MAE (single objective only)
+                if training and cv and config.focus == "reg":
+                    loss_train = results["train"].losses["regression"]
+                    trial.report(loss_train, step=config.epochs * index_split + epoch)
+                    if trial.should_prune() or np.isnan(loss_train):
+                        print(
+                            f"trial {trial.number} pruned at split {index_split} "
+                            f"epoch {epoch} with loss {loss_train:.4f}"
+                        )
+                        wandb.finish()
+                        raise optuna.TrialPruned()
 
-            list_loss_regression_train.append(loss_regression_total_train)
-            list_loss_regression_test.append(loss_regression_total_test)
-
-            list_loss_rmse_train.append(loss_rmse_total_train)
-            list_loss_rmse_test.append(loss_rmse_total_test)
-
-            list_loss_vae_train.append(loss_vae_total_train)
-            list_loss_vae_test.append(loss_vae_total_test)
-
-            list_loss_reconstruction_train.append(loss_reconstruction_total_train)
-            list_loss_reconstruction_test.append(loss_reconstruction_total_test)
-
-            list_loss_kl_train.append(loss_kl_total_train)
-            list_loss_kl_test.append(loss_kl_total_test)
-
-            if not cv:
-                list_loss_rmse_final_test.append(loss_rmse_total_final_test)
-
-            # report the z, z_, rul_prediction
-            # plot z
-            fig_z_pred = self.plot_z_train_test(
-                d_z=d_z,
-                array_engines_train=array_engines_train,
-                array_y_pred_train=array_y_pred_train,
-                array_y_true_train=array_y_true_train,
-                array_z_train=array_z_train,
-                array_engines_test=array_engines_test,
-                array_y_pred_test=array_y_pred_test,
-                array_y_true_test=array_y_true_test,
-                array_z_test=array_z_test,
-                cv=cv,
-                name_subset=self.name_subset,
-                value_color_true=False,
-            )
-            fig_z_true = self.plot_z_train_test(
-                d_z=d_z,
-                array_engines_train=array_engines_train,
-                array_y_pred_train=array_y_pred_train,
-                array_y_true_train=array_y_true_train,
-                array_z_train=array_z_train,
-                array_engines_test=array_engines_test,
-                array_y_pred_test=array_y_pred_test,
-                array_y_true_test=array_y_true_test,
-                array_z_test=array_z_test,
-                cv=cv,
-                name_subset=self.name_subset,
-                value_color_true=True,
-            )
-
-            # plot z_
-            fig_z__pred = self.plot_z_train_test(
-                d_z=d_z,
-                array_engines_train=array_engines_train,
-                array_y_pred_train=array_y_pred_train,
-                array_y_true_train=array_y_true_train,
-                array_z_train=array_z__train,
-                array_engines_test=array_engines_test,
-                array_y_pred_test=array_y_pred_test,
-                array_y_true_test=array_y_true_test,
-                array_z_test=array_z__test,
-                cv=cv,
-                name_subset=self.name_subset,
-                value_color_true=False,
-            )
-
-            fig_z__true = self.plot_z_train_test(
-                d_z=d_z,
-                array_engines_train=array_engines_train,
-                array_y_pred_train=array_y_pred_train,
-                array_y_true_train=array_y_true_train,
-                array_z_train=array_z__train,
-                array_engines_test=array_engines_test,
-                array_y_pred_test=array_y_pred_test,
-                array_y_true_test=array_y_true_test,
-                array_z_test=array_z__test,
-                cv=cv,
-                name_subset=self.name_subset,
-                value_color_true=True,
-            )
-
-            # plot rul predictions
-            fig_rul_prediction = self.plot_rul_prediction(
-                array_y_pred_train=array_y_pred_train,
-                array_y_true_train=array_y_true_train,
-                array_y_pred_test=array_y_pred_test,
-                array_y_true_test=array_y_true_test,
-                array_engines_train=array_engines_train,
-                array_engines_test=array_engines_test,
-                cv=cv,
-                loss_rmse_total_train=loss_rmse_total_train,
-                loss_rmse_total_test=loss_rmse_total_test,
-                loss_rmse_total_final_test=loss_rmse_total_final_test,
-                name_subset=self.name_subset,
-            )
+            for kind_data, result in results.items():
+                for name in LOSS_NAMES:
+                    history[kind_data][name].append(result.losses[name])
 
             if wandb.run is not None:
-                log_dict_plot = {
-                    "fig/z_value_color_pred": (
-                        wandb.Image(fig_z_pred) if cv else wandb.Plotly(fig_z_pred)
-                    ),
-                    "fig/z_value_color_true": (
-                        wandb.Image(fig_z_true) if cv else wandb.Plotly(fig_z_true)
-                    ),
-                    "fig/z__value_color_pred": (
-                        wandb.Image(fig_z__pred) if cv else wandb.Plotly(fig_z__pred)
-                    ),
-                    "fig/z__value_color_true": (
-                        wandb.Image(fig_z__true) if cv else wandb.Plotly(fig_z__true)
-                    ),
-                    "fig/rul_predictions": (
-                        wandb.Image(fig_rul_prediction)
-                        if cv
-                        else wandb.Plotly(fig_rul_prediction)
-                    ),
-                }
-                wandb.log(log_dict_plot, step=ep)
+                figures = self.make_figures(results, cv)
+                wandb.log(
+                    {
+                        f"fig/{key}": self.wandb_figure(fig, cv)
+                        for key, fig in figures.items()
+                    },
+                    step=epoch,
+                )
 
-        # plot losses and rul prediction
-        fig_loss = self.plot_loss_train_test(
-            list_loss_combined_train=list_loss_combined_train,
-            list_loss_combined_test=list_loss_combined_test,
-            list_loss_regression_train=list_loss_regression_train,
-            list_loss_regression_test=list_loss_regression_test,
-            list_loss_rmse_train=list_loss_rmse_train,
-            list_loss_rmse_test=list_loss_rmse_test,
-            list_loss_rmse_final_test=list_loss_rmse_final_test,
-            list_loss_vae_train=list_loss_vae_train,
-            list_loss_vae_test=list_loss_vae_test,
-            list_loss_reconstruction_train=list_loss_reconstruction_train,
-            list_loss_reconstruction_test=list_loss_reconstruction_test,
-            list_loss_kl_train=list_loss_kl_train,
-            list_loss_kl_test=list_loss_kl_test,
-            cv=cv,
-            name_subset=self.name_subset,
-        )
+        # loss curves and html export of the last epoch
+        fig_loss = self.plot_loss_train_test(history, cv)
         if wandb.run is not None:
-            wandb.log(
-                {"fig/loss": wandb.Image(fig_loss) if cv else wandb.Plotly(fig_loss)}
-            )
-
+            wandb.log({"fig/loss": self.wandb_figure(fig_loss, cv)})
         if save_plot:
-            self.save_plot(fig=fig_z_pred, name_plot="plot_z_pred")
-            self.save_plot(fig=fig_z__pred, name_plot="plot_z__pred")
-            self.save_plot(fig=fig_z_true, name_plot="plot_z_true")
-            self.save_plot(fig=fig_z__true, name_plot="plot_z__true")
-            self.save_plot(fig=fig_loss, name_plot="plot_loss_train_test")
-            self.save_plot(fig=fig_rul_prediction, name_plot="plot_rul_prediction")
+            for key, fig in {
+                **self.make_figures(results, cv),
+                "loss": fig_loss,
+            }.items():
+                self.save_plot(fig, f"plot_{key}")
 
-        # save the model
-        name_model = dictionary_model["name_model"]
-        state_dict = model.state_dict()
+        # checkpoint
+        info.update(indices_train=indices_train, indices_val=indices_val)
         self.save_model(
-            path_model=name_model,
-            state_dict=state_dict,
-            dictionnary_model=dictionary_model,
+            self.path_checkpoint(info["trial_number"], index_split), model, info
         )
-
-        # finish the run
         wandb.finish()
 
-        return (
-            loss_regression_total_test,
-            loss_reconstruction_total_test,
-            loss_kl_total_test,
-        )
-
-
-if __name__ == "__main__":
-    torch.manual_seed(1998)
-
-    # hyperparameters
-    project = None  # "my-awesome-project_cho_academic222222222"
-    name_subset = "FD001"
-    dataset_train = None
-    dataset_test = None
-    dataset_test_final = None
-    model = None
-    window_size = 30
-    hop_size = 1
-    normalize_x = True
-    indices_train = None
-    indices_val = None
-    batch_size = 256
-    num_heads = 2
-    d_ff = 16
-    p_drop = 0.1
-    d_regressor = 1
-    n_layers_encoder = 2
-    n_layers_decoder = 2
-    compress_value_layer = True
-    embeding_extended = 32
-    d_z = 2
-    lr = 0.001
-    wd = 0.001
-    lamda_vae = 1
-    lamda_combine = 1
-    epochs = 15
-    print_out = True
-    focus = "reg"  # "reg", "vae", or None
-    cv = False
-    save_plot = True
-    index_split = None
-    n_splits = None
-    trial = None
-
-    # init the class
-    lllc = LifeLongLearningCMAPSS(name_subset=name_subset)
-    lllc.regression_and_reconstruct(
-        project=project,
-        dataset_train=dataset_train,
-        dataset_test=dataset_test,
-        dataset_test_final=dataset_test_final,
-        window_size=window_size,
-        hop_size=hop_size,
-        normalize_x=normalize_x,
-        batch_size=batch_size,
-        num_heads=num_heads,
-        d_ff=d_ff,
-        p_drop=p_drop,
-        n_layers_encoder=n_layers_encoder,
-        n_layers_decoder=n_layers_decoder,
-        embeding_extended=embeding_extended,
-        compress_value_layer=compress_value_layer,
-        d_regressor=d_regressor,
-        lr=lr,
-        wd=wd,
-        d_z=d_z,
-        lamda_vae=lamda_vae,
-        lamda_combine=lamda_combine,
-        epochs=epochs,
-        focus=focus,
-        print_out=print_out,
-        save_plot=save_plot,
-        cv=cv,
-        index_split=index_split,
-        n_splits=n_splits,
-        trial=trial,
-    )
+        return results["test"], results.get("test_final")

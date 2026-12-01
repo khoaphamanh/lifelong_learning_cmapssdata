@@ -1,0 +1,52 @@
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ---------- Jupyter ----------
+.ipynb_checkpoints/
+
+# ---------- OS / editor ----------
+.DS_Store
+.vscode/
+.idea/
+
+# ---------- Private / local config ----------
+.env
+.env.*
+*.key
+.claude/
+CLAUDE.md
+.netrc
+
+# ---------- Dataset (downloaded automatically on first run) ----------
+data/CMAPSSData/
+
+# ---------- Training outputs ----------
+# checkpoints, Optuna studies (cv.db) and cv_<subset>.csv
+models/pretrained_models/
+*.pth
+*.pt
+*.db
+# html plots
+models/plots/
+models/*.html
+# Weights & Biases runs
+wandb/
+
+# ---------- Smoke test / scratch ----------
+# `python main.py --smoke_test` writes to a temp dir; these catch strays if run elsewhere
+smoke_test*/
+*.log
+nohup.out
+slurm-*.out
+tmp/
+scratch/
+
+# ---------- Screenshots and other stray files ----------
+Screenshot*.png
+Screen Shot*.png
+models/*.png

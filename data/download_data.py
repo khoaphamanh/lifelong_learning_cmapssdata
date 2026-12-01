@@ -1,66 +1,44 @@
-import requests
-import zipfile
+"""Download and extract the NASA CMAPSS turbofan dataset."""
+
 import os
+import zipfile
+
+import requests
+
+# direct download link of the zipped CMAPSSData folder
+URL_CMAPSS = "https://seafile.cloud.uni-hannover.de/f/da539b30c1ad4e758ee7/?dl=1"
 
 
-# function to download the zipfile data
-def download_zip(url, path_output):
+def download_cmapss(path_output, url=URL_CMAPSS):
+    """Download the CMAPSS archive and extract it into ``path_output``.
 
-    # download zip directory develop
-    try:
-        # Send a request to the URL
-        response = requests.get(url, stream=True)
-        response.raise_for_status()  # Check if the request was successful
+    Args:
+        path_output: Directory the dataset files are extracted to.
+        url: Direct download link of the zip archive.
 
-        # Save the ZIP file temporarily
-        zip_file_path = "{}.zip".format(path_output.split("/")[-1])
-        with open(zip_file_path, "wb") as file:
+    Raises:
+        requests.HTTPError: If the download fails.
+        zipfile.BadZipFile: If the downloaded file is not a zip archive.
+    """
+    path_zip = f"{path_output}.zip"
+
+    # stream the archive to disk
+    with requests.get(url, stream=True, timeout=60) as response:
+        response.raise_for_status()
+        with open(path_zip, "wb") as file:
             for chunk in response.iter_content(chunk_size=8192):
                 file.write(chunk)
 
-        # Extract the contents of the ZIP file
-        unzip(path_zip_file=zip_file_path, path_output=path_output)
-
-    except requests.exceptions.RequestException as e:
-        print(f"Failed to download ZIP file: {e}")
-    except zipfile.BadZipFile:
-        print(f"Failed to extract: Not a valid ZIP file")
-
-
-# unzip data
-def unzip(path_zip_file, path_output):
+    # extract, then remove the archive
     try:
-        # Open the ZIP file
-        with zipfile.ZipFile(path_zip_file, "r") as zip_ref:
-            # Extract all files to the specified directory
-            zip_ref.extractall(path_output)
-            print(
-                f"ZIP file '{path_zip_file}' extracted successfully to '{path_output}'"
-            )
-
-        # Remove the temporary ZIP file
-        os.remove(path_zip_file)
-
-    except zipfile.BadZipFile:
-        print(f"Error: '{path_zip_file}' is not a valid ZIP file")
+        with zipfile.ZipFile(path_zip) as archive:
+            archive.extractall(path_output)
+    finally:
+        os.remove(path_zip)
+    print(f"CMAPSS data extracted to {path_output}")
 
 
-# download data function
-def download_data_unzip(url=None):
-
-    # name of the data
-    name_data = "CMAPSSData"
-
-    # path data directory
-    path_data_directory = os.path.dirname(os.path.abspath(__file__))
-
-    # path cmapssdata directory
-    path_cmapss_directory = os.path.join(path_data_directory, name_data)
-
-    download_zip(url=url, path_output=path_cmapss_directory)
-
-
-# url for direct download data cmapss
-url_cmapss = "https://seafile.cloud.uni-hannover.de/f/da539b30c1ad4e758ee7/?dl=1"
-
-download_data_unzip(url=url_cmapss)
+if __name__ == "__main__":
+    download_cmapss(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "CMAPSSData")
+    )

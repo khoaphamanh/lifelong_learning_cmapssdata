@@ -80,60 +80,51 @@ The following results were obtained exclusively for the regression task of predi
 To get started, clone this repository to your local machine:
 ```bash
 cd path/to/your/directory
-git git@github.com:khoaphamanh/lifelong_learning_cmapssdata.git
-cd path/to/lifelong_learning_cmapssdata
+git clone git@github.com:khoaphamanh/lifelong_learning_cmapssdata.git
+cd lifelong_learning_cmapssdata
 ```
-Next, you need to install Anaconda/Miniconda on your computer. After that, create a virtual environment and install the required frameworks using the following commands:
+Next, install Anaconda/Miniconda, then create and activate the environment (works on macOS, Linux and Windows; on Linux the CUDA build of PyTorch is installed):
 ```bash
 conda env create -f environment.yml
-source activate cmapss
-```
-### Running the Code
-
-Once you have installed the environment and activated it:
-
-```bash
 conda activate cmapss
 ```
 
-you can run the training and hyperparameter optimization using `main.py`.
-
 ### Usage
 
-The entry point is:
+The whole process (hyperparameter optimization with cross-validation, then the final evaluation of the best trial) runs from `main.py`:
 
 ```bash
-python main.py [-n NAME_SUBSET] [-f FOCUS]
+python main.py [-n NAME_SUBSET] [-f FOCUS] [--n_trials N_TRIALS] [--no_wandb] [--smoke_test]
 ```
 
 #### Arguments
 
 | Argument | Short | Type | Choices | Default | Description |
 |----------|-------|------|---------|---------|-------------|
-| `--name_subset` | `-n` | int/str | 1, 2, 3, 4 | 1 | Select the dataset subset (`FD001`, `FD002`, `FD003`, `FD004`) |
-| `--focus` | `-f` | str | `none`, `reg`, `vae` | `reg` | Choose which loss to focus on. Use `reg` for regression (RUL prediction), `vae` for reconstruction/latent space experiments, or `none` to disable loss focus |
+| `--name_subset` | `-n` | int | 1, 2, 3, 4 | 1 | Dataset subset (`FD001`, `FD002`, `FD003`, `FD004`) |
+| `--focus` | `-f` | str | `none`, `reg`, `vae` | `reg` | Loss to optimize: `reg` for regression (RUL prediction), `vae` for reconstruction and KL, `none` for all of them |
+| `--n_trials` | | int | | 100 | Number of Optuna trials |
+| `--no_wandb` | | flag | | off | Disable Weights & Biases logging (otherwise run `wandb login` once) |
+| `--smoke_test` | | flag | | off | Tiny CPU run (2 trials, 2 splits, 1 epoch) in a temporary directory to check that the pipeline works |
 
 ---
 
 ### Examples
+
+Check the pipeline on a machine without GPU (about one minute, nothing is saved):
+```bash
+python main.py --smoke_test
+```
 
 Run on **FD001** (default, regression focus):
 ```bash
 python main.py
 ```
 
-Run on **FD002** focusing on regression:
+Run on **FD002**, **FD003** or **FD004** focusing on regression:
 ```bash
 python main.py -n 2 -f reg
-```
-
-Run on **FD003** focusing on regression:
-```bash
 python main.py -n 3 -f reg
-```
-
-Run on **FD004** focusing on regression:
-```bash
 python main.py -n 4 -f reg
 ```
 
@@ -141,15 +132,19 @@ python main.py -n 4 -f reg
 
 When you run the code, the script will:
 
-1. Print the chosen dataset subset and focus mode, e.g.  
+1. Print the chosen dataset subset and focus mode, e.g.
    ```
    name_subset: FD001
    focus: reg
    ```
 
-2. Run **100 Optuna trials** for hyperparameter optimization (learning rate, weight decay, dropout).
+2. Run **100 Optuna trials** for hyperparameter optimization (learning rate, weight decay, dropout). The study is saved in `models/pretrained_models/FD00x/cv.db`; if the run is interrupted, starting the same command again resumes it.
 
-3. Report the **best trial results** after optimization.
+3. Report the **best trial**. With focus `reg` it then reports the test RMSE of the cross-validation models of the best trial (Test Final HPO) and of a model retrained with the best hyperparameters (Test Final Retrain). With focus `none` or `vae` it lists the Pareto-optimal trials.
+
+All trials are exported to `models/pretrained_models/FD00x/cv_FD00x.csv`, next to the checkpoints of every split (`trial_<n>_index_split_<k>.pth`) and of the retrained model (`final_model.pth`).
+
+To redraw the data overview plots in `data/saved_plots`, run `python -m data.analysis`.
 
 ## Future Work
 

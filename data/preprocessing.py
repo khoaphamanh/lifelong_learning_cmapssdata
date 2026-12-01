@@ -1,151 +1,168 @@
-import pandas as pd
+"""Loading, cleaning, windowing and splitting of the CMAPSS dataset."""
+
 import os
 import re
-from tabulate import tabulate
+
 import numpy as np
-from sklearn.preprocessing import StandardScaler, MinMaxScaler
-from torch.utils.data import TensorDataset
+import pandas as pd
 import torch
+from numpy.lib.stride_tricks import sliding_window_view
+from sklearn.preprocessing import StandardScaler
+from torch.utils.data import TensorDataset
+
+from .download_data import download_cmapss
+
+# operational settings (2-4) and sensors that are constant or only noise
+DROPPED_COLUMNS = ["2", "3", "4", "5", "9", "10", "14", "20", "22", "23"]
+
+# RUL cap: earlier cycles count as a healthy engine
+MAX_RUL = 125
 
 
-# Preprocessing class
 class Preprocessing:
-    def __init__(self):
+    """Load the raw CMAPSS files and turn them into windowed datasets.
 
-        # seed and name data
+    Every subset (FD001-FD004) has a train file with run-to-failure series, a
+    test file with truncated series and an RUL file with the true RUL at the end
+    of each test series. Column 0 is the engine id, column 1 the cycle, the
+    other columns are operational settings and sensors.
+    """
+
+    def __init__(self):
         self.seed = 1998
         self.name_data = "CMAPSSData"
 
-        # path
+        # paths
         self.path_data_directory = os.path.dirname(os.path.abspath(__file__))
         self.path_mother_directory = os.path.dirname(self.path_data_directory)
         self.path_cmapss_directory = os.path.join(
             self.path_data_directory, self.name_data
         )
 
-        # check if data is downloaded
+        # download the data on first use
         if not os.path.exists(self.path_cmapss_directory):
-            import download_data
+            download_cmapss(self.path_cmapss_directory)
 
-        # path files
+        # raw text files and their csv copies
         self.path_text_files = sorted(
-            [
-                os.path.join(self.path_cmapss_directory, i)
-                for i in os.listdir(self.path_cmapss_directory)
-                if i.endswith(".txt") and not i.startswith("readme")
-            ]
+            os.path.join(self.path_cmapss_directory, name)
+            for name in os.listdir(self.path_cmapss_directory)
+            if name.endswith(".txt") and not name.startswith("readme")
         )
         self.path_csv_files = [
-            os.path.join(
-                self.path_cmapss_directory, f"{i.split('/')[-1].split('.')[0]}.csv"
-            )
-            for i in self.path_text_files
+            os.path.splitext(path)[0] + ".csv" for path in self.path_text_files
         ]
 
-        # data information
+        # subset names such as FD001
         self.name_subsets = sorted(
-            list(
-                {
-                    re.search(r"_(.+)\.", i).group(1)
-                    for i in os.listdir(self.path_cmapss_directory)
-                    if "FD" in i
-                }
-            )
+            {
+                re.search(r"_(FD\d+)\.", os.path.basename(path)).group(1)
+                for path in self.path_text_files
+            }
         )
         self.type_data = ["train", "test"]
-        self.operational_setting_columns = ["2", "3", "4"]
 
-        # ends
-        self.end_png = "png"
-        self.end_pth = "pth"
-
-        # save file to csv
-        if any([not os.path.exists(i) for i in self.path_csv_files]):
+        # convert the text files to csv once
+        if not all(os.path.exists(path) for path in self.path_csv_files):
             self.text_to_csv()
 
-    def text_to_csv(
-        self,
-    ):
-        """
-        convert from text file to csv
-        """
-        for path_text_file in self.path_text_files:
-
-            # name text file
-            name_text_file = path_text_file.split("/")[-1].split(".")[0]
-            # print("name_text_file:", name_text_file)
-
-            # convert to df
-            df = pd.read_csv(path_text_file, sep=r"\s+", header=None)
-
-            # save as csv
-            path_csv_file = os.path.join(
-                self.path_cmapss_directory, f"{name_text_file}.csv"
+    def text_to_csv(self):
+        """Convert every whitespace-separated text file into a csv file."""
+        for path_text, path_csv in zip(self.path_text_files, self.path_csv_files):
+            pd.read_csv(path_text, sep=r"\s+", header=None).to_csv(
+                path_csv, index=False
             )
 
-            df.to_csv(path_csv_file, index=False)
+    def path_csv(self, type_file, name_subset):
+        """Return the csv path of a file.
 
-    def column_constant(self):
+        Args:
+            type_file: ``"train"``, ``"test"`` or ``"RUL"``.
+            name_subset: Subset name, e.g. ``"FD001"``.
         """
-        find the column with constant values
-        """
-        # column constant dict
-        column_constant_dict = {
-            "FD001": self.operational_setting_columns
-            + ["5", "9", "10", "14", "20", "22", "23"],
-            "FD002": self.operational_setting_columns
-            + ["5", "9", "10", "14", "20", "22", "23"],
-            "FD003": self.operational_setting_columns
-            + ["5", "9", "10", "14", "20", "22", "23"],
-            "FD004": self.operational_setting_columns
-            + ["5", "9", "10", "14", "20", "22", "23"],
-        }
-
-        return column_constant_dict
-
-    def min_max_scaler_y(self, ruls: np.ndarray):
-        """
-        normalize the ruls with min max scaler.
-        """
-        # min max scaler
-        scaler = MinMaxScaler()
-
-        # range ruls
-        range_ruls = np.array([np.max(ruls), 0]).reshape(-1, 1)
-        scaler.fit(range_ruls)
-
-        # normalize the ruls
-        ruls = scaler.transform(ruls.reshape(-1, 1)).ravel()
-
-        return ruls, scaler
+        return os.path.join(
+            self.path_cmapss_directory, f"{type_file}_{name_subset}.csv"
+        )
 
     def load_raw_df_data(self, name_subset):
+        """Load the train, test and RUL data of one subset.
+
+        Args:
+            name_subset: Subset name, e.g. ``"FD001"``.
+
+        Returns:
+            Tuple ``(df_train, df_test, df_rul)``. Train and test keep the engine
+            and cycle columns and drop ``DROPPED_COLUMNS``.
         """
-        load raw data as data frame
+        df_train = pd.read_csv(self.path_csv("train", name_subset)).astype(float)
+        df_test = pd.read_csv(self.path_csv("test", name_subset)).astype(float)
+        df_rul = pd.read_csv(self.path_csv("RUL", name_subset)).astype(float)
+
+        return (
+            df_train.drop(columns=DROPPED_COLUMNS),
+            df_test.drop(columns=DROPPED_COLUMNS),
+            df_rul,
+        )
+
+    @staticmethod
+    def window_engine(features, window_size, hop_size):
+        """Slide a window over the series of one engine.
+
+        Series shorter than ``window_size`` are zero-padded at the start.
+
+        Args:
+            features: Array of shape (n_cycles, n_features).
+            window_size: Cycles per window.
+            hop_size: Step between the starts of two consecutive windows.
+
+        Returns:
+            Tuple ``(windows, ruls)`` of shapes (n_windows, window_size,
+            n_features) and (n_windows,); ``ruls`` counts the cycles left after
+            the end of each window.
         """
+        n_missing = window_size - len(features)
+        if n_missing > 0:
+            features = np.vstack([np.zeros((n_missing, features.shape[1])), features])
 
-        # path of train, test and rul
-        path_train_subset_csv = [
-            i for i in self.path_csv_files if "train" in i and name_subset in i
-        ][0]
-        path_test_subset_csv = [
-            i for i in self.path_csv_files if "test" in i and name_subset in i
-        ][0]
-        path_test_rul_csv = [
-            i for i in self.path_csv_files if "RUL" in i and name_subset in i
-        ][0]
+        # (n_windows, n_features, window_size) -> (n_windows, window_size, n_features)
+        windows = sliding_window_view(features, window_size, axis=0)[::hop_size]
+        windows = windows.transpose(0, 2, 1)
 
-        # read csv
-        df_raw_train = pd.read_csv(path_train_subset_csv).astype(float)
-        df_raw_test = pd.read_csv(path_test_subset_csv).astype(float)
-        df_rul = pd.read_csv(path_test_rul_csv).astype(float)
+        ends = np.arange(len(windows)) * hop_size + window_size
+        return windows, len(features) - ends
 
-        # eliminate the constant columns
-        columns_elim = self.column_constant()[name_subset]
-        df_raw_train = df_raw_train.drop(columns=columns_elim)
-        df_raw_test = df_raw_test.drop(columns=columns_elim)
+    def window_data(self, data, window_size, hop_size, rul_end=None):
+        """Window every engine of a data array.
 
-        return df_raw_train, df_raw_test, df_rul
+        Args:
+            data: Array with engine id, cycle and feature columns.
+            window_size: Cycles per window.
+            hop_size: Step between two consecutive windows.
+            rul_end: True RUL at the end of each truncated test series, indexed
+                by engine id - 1; ``None`` for run-to-failure data.
+
+        Returns:
+            Tuple ``(X, y, X_last, y_last)`` with all windows and with the last
+            window of each engine. ``y`` has the columns [engine, RUL], the RUL
+            is capped at ``MAX_RUL``.
+        """
+        X, y, X_last, y_last = [], [], [], []
+
+        for engine in pd.unique(data[:, 0]):
+            features = data[data[:, 0] == engine, 2:]
+            windows, ruls = self.window_engine(features, window_size, hop_size)
+
+            # shift by the RUL left at the end of a truncated test series
+            if rul_end is not None:
+                ruls = ruls + rul_end[int(engine) - 1]
+            ruls = np.minimum(ruls, MAX_RUL)
+
+            X.append(windows)
+            y.append(np.column_stack([np.full(len(ruls), engine), ruls]))
+            X_last.append(windows[-1])
+            y_last.append([engine, ruls[-1]])
+
+        return np.vstack(X), np.vstack(y), np.array(X_last), np.array(y_last)
 
     def windowing(
         self,
@@ -156,363 +173,88 @@ class Preprocessing:
         indices_train=None,
         indices_val=None,
     ):
+        """Create the windowed train, test and final-test arrays of a subset.
+
+        Without indices the original train/test split is used. With
+        ``indices_train`` and ``indices_val`` (rows of the train file) the
+        validation rows take the place of the test data. The final-test data is
+        always the last window of each engine in the test file. The feature
+        scaler is fitted on the train rows only.
+
+        Args:
+            name_subset: Subset name, e.g. ``"FD001"``.
+            window_size: Cycles per window.
+            hop_size: Step between two consecutive windows.
+            normalize_x: Standardize the features.
+            indices_train: Train rows of a cross-validation split.
+            indices_val: Validation rows of a cross-validation split.
+
+        Returns:
+            Tuple ``(X_train, X_test, y_train, y_test, X_test_final,
+            y_test_final)``; every ``y`` has the columns [engine, RUL].
         """
-        windowing each engine, scaler fit on train data and applied to test data.
-        If indices train and val, val data is considered as "test data" and test final data is the last window of each engine in test data that applied scaled from train data.
-        """
-        # windows dict
-        X_train = []
-        y_train = []
-        X_test = []
-        y_test = []
-        X_test_final = []
-        y_test_final = []
+        df_train, df_test, df_rul = self.load_raw_df_data(name_subset)
+        rul_end = df_rul.iloc[:, 0].to_numpy()
 
-        # load raw data df
-        df_train_raw, df_test_raw, df_test_rul = self.load_raw_df_data(
-            name_subset=name_subset
-        )
+        # evaluation rows: validation rows in cross-validation, else the test file
+        cv = indices_train is not None and indices_val is not None
+        train = df_train.iloc[indices_train] if cv else df_train
+        train = train.to_numpy(copy=True)
+        test = df_test.to_numpy(copy=True)
+        evaluation = df_train.iloc[indices_val].to_numpy(copy=True) if cv else test
 
-        # indexing train and test data
-        if indices_train is not None and indices_val is not None:
-
-            # copy original data
-            df_train_raw_original = df_train_raw
-            df_test_raw_original = df_test_raw
-
-            # indexing train and val data
-            df_train_raw = df_train_raw_original.iloc[indices_train, :]
-            df_test_raw = df_train_raw_original.iloc[indices_val, :]
-
-        # windowing for each engine in train data
-        list_df_data = (
-            [df_train_raw, df_test_raw]
-            if indices_train is None and indices_val is None
-            else [df_train_raw, df_test_raw, df_test_raw_original]
-        )
-
-        # normalize x
+        # standardize with statistics of the train rows only
         if normalize_x:
-            scaler = StandardScaler()
-            df_train_raw.iloc[:, 2:] = scaler.fit_transform(df_train_raw.iloc[:, 2:])
-            df_test_raw.iloc[:, 2:] = scaler.transform(df_test_raw.iloc[:, 2:])
+            scaler = StandardScaler().fit(train[:, 2:])
+            train[:, 2:] = scaler.transform(train[:, 2:])
+            test[:, 2:] = scaler.transform(test[:, 2:])
+            if cv:
+                evaluation[:, 2:] = scaler.transform(evaluation[:, 2:])
 
-            if indices_val is not None and indices_train is not None:
-                df_test_raw_original.iloc[:, 2:] = scaler.transform(
-                    df_test_raw_original.iloc[:, 2:]
-                )
-
-        # loop through each data
-        for idx_data, df_data in enumerate(list_df_data):
-
-            # engines
-            engines = df_data.iloc[:, 0].unique()
-
-            # loop through each engines
-            for eng in engines:
-
-                # find the indices of the engines
-                indices_engine = np.where(df_data.iloc[:, 0] == eng)[0]
-                df_engine = df_data.iloc[
-                    indices_engine, list(range(2, df_data.shape[1]))
-                ]
-
-                # number of windows
-                n_rows = len(df_engine)
-
-                # padding if n_rows smaller than window size
-                if n_rows < window_size:
-                    n_cols = df_engine.shape[1]
-                    df_pad = pd.DataFrame(
-                        [[0] * (n_cols)] * (window_size - n_rows),
-                        columns=df_engine.columns,
-                    )
-                    df_engine = pd.concat([df_pad, df_engine], ignore_index=True)
-
-                # windowing and find the correspond rul
-                n_rows = len(df_engine)
-                n_windows = (n_rows - window_size) // hop_size + 1
-                windows = np.array(
-                    [
-                        df_engine.iloc[i * hop_size : i * hop_size + window_size, :]
-                        for i in range(n_windows)
-                    ]
-                )
-
-                # ruls and engs
-                ruls = np.array(
-                    [n_rows - (i * hop_size + window_size) for i in range(n_windows)]
-                )
-
-                # ruls for test data
-                if (
-                    indices_train is None and indices_val is None and idx_data == 1
-                ) or idx_data == 2:
-                    ruls = ruls + df_test_rul.iloc[int(eng) - 1, 0]
-
-                # compare ruls with 125
-                ruls = np.minimum(ruls, 125)
-
-                engs = [eng for _ in range(len(ruls))]
-                y = np.column_stack((engs, ruls))
-
-                # append to dict for train data
-                if idx_data == 0:
-                    X_train.append(windows)
-                    y_train.append(y)
-
-                # append to dict for test data
-                elif idx_data == 1:
-
-                    X_test.append(windows)
-                    y_test.append(y)
-
-                    if indices_val is None and indices_train is None:
-
-                        X_test_final.append(windows[-1])
-                        y_test_final.append([eng, ruls[-1]])
-
-                elif idx_data == 2:
-
-                    X_test_final.append(windows[-1])
-                    y_test_final.append([eng, ruls[-1]])
-
-            # concatnate for all engines in a same subset in train data
-            if idx_data == 0:
-                X_train = np.vstack(X_train)
-                y_train = np.vstack(y_train)
-
-            # concatnate for all engines in a same subset in train data
-            elif idx_data == 1:
-                X_test = np.vstack(X_test)
-                y_test = np.vstack(y_test)
-
-                if indices_val is None and indices_train is None:
-                    X_test_final = np.array(X_test_final)
-                    y_test_final = np.array(y_test_final)
-
-            elif idx_data == 2:
-                X_test_final = np.array(X_test_final)
-                y_test_final = np.array(y_test_final)
-
-        return (
-            X_train,
-            X_test,
-            y_train,
-            y_test,
-            X_test_final,
-            y_test_final,
-            indices_train,
-            indices_val,
-        )
-
-    def load_data_tensor(self, X, y):
-        """
-        load raw data from function windowing and load_raw_df_data
-        """
-
-        # indexing for subset
-        X = torch.tensor(X, dtype=torch.float32)
-        y = torch.tensor(y, dtype=torch.float32)
-
-        # load to TensorDataset
-        dataset = TensorDataset(X, y)
-
-        return dataset
-
-    def get_n_check_points_pro_engine(self, n_checkpoint, ratios_dict):
-        """
-        find the number of checkpoints based on number of windows in each engine
-        """
-        # number of checkpoints pro engine dict
-        n_checkpoints_pro_engines_dict = {}
-
-        # number of checkpoints per engine
-        for name_subset, ratios in ratios_dict.items():
-
-            # total ratios
-            total_ratio = sum(ratios)
-
-            # number of checkpoints per engine each subset
-            n_checkpoints_pro_engines = np.floor(
-                [(r / total_ratio * n_checkpoint) for r in ratios]
+        X_train, y_train, _, _ = self.window_data(train, window_size, hop_size)
+        if cv:
+            X_test, y_test, _, _ = self.window_data(evaluation, window_size, hop_size)
+            _, _, X_test_final, y_test_final = self.window_data(
+                test, window_size, hop_size, rul_end
+            )
+        else:
+            X_test, y_test, X_test_final, y_test_final = self.window_data(
+                test, window_size, hop_size, rul_end
             )
 
-            # save to dict
-            n_checkpoints_pro_engines_dict[name_subset] = n_checkpoints_pro_engines
+        return X_train, X_test, y_train, y_test, X_test_final, y_test_final
 
-        return n_checkpoints_pro_engines_dict
+    @staticmethod
+    def load_data_tensor(X, y):
+        """Wrap windows ``X`` and targets ``y`` into a float32 ``TensorDataset``."""
+        return TensorDataset(
+            torch.tensor(X, dtype=torch.float32), torch.tensor(y, dtype=torch.float32)
+        )
 
     def indices_cv(self, name_subset, n_splits):
+        """Draw random engine-wise train/validation splits of the train file.
+
+        Each split draws ``n_engines // n_splits`` validation engines with the
+        global NumPy RNG, independently of the other splits, so an engine can be
+        in the validation set of several splits (repeated random sub-sampling,
+        not K-fold).
+
+        Args:
+            name_subset: Subset name, e.g. ``"FD001"``.
+            n_splits: Number of splits.
+
+        Returns:
+            List of ``(indices_train, indices_val)`` row-index arrays.
         """
-        generate indices for k-fold cross-validation based on unique engines
-        """
-        # load raw data df
-        df_train_raw, _, _ = self.load_raw_df_data(name_subset=name_subset)
+        df_train, _, _ = self.load_raw_df_data(name_subset)
+        engine_column = df_train.iloc[:, 0].to_numpy()
+        engines = pd.unique(engine_column)
+        size_val = len(engines) // n_splits
 
-        # engines
-        engines = df_train_raw.iloc[:, 0].unique()
-        n_engines = len(engines)
-
-        # indices for k-fold cross-validation
-        size_val = n_engines // n_splits
-        indices_train_val = []
-
+        splits = []
         for _ in range(n_splits):
             engines_val = np.random.choice(engines, size=size_val, replace=False)
-            indices_val = np.where(np.isin(df_train_raw.iloc[:, 0], engines_val))[0]
+            is_val = np.isin(engine_column, engines_val)
+            splits.append((np.where(~is_val)[0], np.where(is_val)[0]))
 
-            # engines_train = np.setdiff1d(engines, engines_val, assume_unique=True)
-            engines_train = [i for i in engines if i not in engines_val]
-            indices_train = np.where(np.isin(df_train_raw.iloc[:, 0], engines_train))[0]
-
-            # append indieces to list
-            indices_train_val.append((indices_train, indices_val))
-
-        return indices_train_val
-
-
-if __name__ == "__main__":
-
-    from timeit import default_timer
-
-    start = default_timer()
-    preprocessing = Preprocessing()
-
-    np.random.seed(preprocessing.seed)
-    # text_to_csv = preprocessing.text_to_csv()
-    # table_analysis = preprocessing.table_analysis()
-    # plot_ts = preprocessing.plot_ts(
-    #     name_subset="FD001", type_data="train", engine=1, feature=None, normalize=True
-    # )
-
-    # path_csv_file = preprocessing.path_csv_files
-    # print("path_csv_file len:", len(path_csv_file))
-    # print("print:", print)
-    # print("path_csv_file:", path_csv_file)
-
-    # column_constant = preprocessing.column_constant()
-    # print("column_constant:", column_constant)
-
-    # print("scaler:", scaler)
-
-    name_subset = "FD001"
-    # load_raw_df_data = preprocessing.load_raw_df_data(name_subset=name_subset)
-
-    # for i in load_raw_df_data:
-    #     print(i.shape)
-    indices_cv = preprocessing.indices_cv(name_subset=name_subset, n_splits=5)
-
-    for index_split, (indices_train, indices_val) in enumerate(indices_cv):
-
-        windowing = preprocessing.windowing(
-            name_subset=name_subset,
-            normalize_x=True,
-            indices_train=indices_train,
-            indices_val=indices_val,
-        )
-        # print("train indices:", indices_train)
-        # print("val indices:", indices_val)
-
-        for idx, i in enumerate(windowing):
-            print(i.shape)
-            if idx in [2, 3]:
-
-                rul_true = i[:, -1]
-                unique, counts = np.unique(rul_true, return_counts=True)
-                print("counts:", counts)
-                print("unique:", unique)
-                print()
-        # break
-        print()
-
-    print()
-    print()
-    print()
-    print()
-    print()
-
-    windowing = preprocessing.windowing(name_subset=name_subset, normalize_x=True)
-    for idx, i in enumerate(windowing):
-
-        if idx in [2, 3, 5]:
-
-            rul_true = i[:, -1]
-            unique, counts = np.unique(rul_true, return_counts=True)
-            print("counts:", counts)
-            print("unique:", unique)
-            print()
-
-    # for i in windowing:
-    #     print(i.shape)
-    # for i, j in load_raw_data[1].items():
-    # print(i, j.shape)
-    # print(j.head())
-
-    # (
-    #     X_train,
-    #     X_test,
-    #     y_train,
-    #     y_test,
-    #     X_test_final,
-    #     y_test_final,
-    #     n_windows_pro_train_engines,
-    #     scaler_train,
-    #     scaler_test,
-    # ) = preprocessing.windowing(normalize_x=True, normalize_y=False)
-
-    # for i, j in X_train.items():
-    #     print(i, j.shape)
-
-    # for i, j in y_train.items():
-    #     print(i, j.shape)
-    # print()
-
-    # for i, j in X_test.items():
-    #     print(i, j.shape)
-
-    # for i, j in y_test.items():
-    #     print(i, j.shape)
-    # print()
-
-    # for i, j in X_test_final.items():
-    #     print(i, j.shape)
-
-    # for i, j in y_test_final.items():
-    #     print(i, j.shape)
-
-    # print()
-
-    # unique_rul, count_rul = np.unique(j, return_counts=True)
-    # print("unique_rul:", unique_rul)
-    # print("max unique_rul:", np.max(unique_rul))
-    # print("min unique_rul:", np.min(unique_rul))
-    # print("count_rul", count_rul)
-
-    # for i, j in n_windows_pro_train_engines.items():
-    #     print(i, sum(j))
-    # # for i in X_test["FD002"]:
-    #     if np.any(i == 0):
-    #         print(i)
-
-    # a = X_test["FD002"][-1]
-    # print("a:", a)
-    # b = y_test["FD002"][-1]
-    # print("b:", b)
-
-    # b = y_test["FD004"]
-    # print("b:", b)
-    # n_checkpoints_pro_engines_dict = preprocessing.get_n_check_points_pro_engine(
-    #     n_checkpoint=1000, ratios_dict=n_windows_pro_train_engines
-    # )
-    # for k, v in n_checkpoints_pro_engines_dict.items():
-    #     print(k)
-    #     print(v)
-    #     print(sum(v))
-
-    # train_dataset, test_dataset, _, _, _ = preprocessing.load_data_tensor(
-    #     name_subset="FD001"
-    # )
-
-    end = default_timer()
-    print(end - start)
+        return splits

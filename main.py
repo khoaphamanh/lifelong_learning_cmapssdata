@@ -1,61 +1,100 @@
-from models.cv import HyperparameterOptimization, set_random_seed
+"""Run the hyperparameter search and final evaluation on one CMAPSS subset.
+
+Examples:
+    python main.py -n 1 -f reg      # full run on FD001
+    python main.py --smoke_test     # tiny CPU run to check the pipeline
+"""
+
 import argparse
+import os
+import tempfile
+
+from models.cv import HyperparameterOptimization, set_random_seed
 
 
-def main():
-
-    # argparse
-    parser = argparse.ArgumentParser(description="Choose data name, to perform HPO")
+def parse_args(argv=None):
+    """Parse the command line arguments."""
+    parser = argparse.ArgumentParser(
+        description="Hyperparameter search of the transformer VAE on CMAPSS."
+    )
     parser.add_argument(
         "-n",
         "--name_subset",
         type=int,
-        help="choose data name between 1 or 2 or 3 or 4, default is 1",
-        choices=[1, 2, 3, 4, "1", "2", "3", "4"],
+        choices=[1, 2, 3, 4],
         default=1,
+        help="subset FD00<n> (default: 1)",
     )
-
     parser.add_argument(
         "-f",
         "--focus",
-        type=str,
-        help="choose which loss to focus",
         choices=["none", "reg", "vae"],
         default="reg",
+        help="loss to optimize: reg = RUL regression, vae = reconstruction + KL, "
+        "none = all of them (default: reg)",
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--n_trials",
+        type=int,
+        default=100,
+        help="number of Optuna trials (default: 100)",
+    )
+    parser.add_argument(
+        "--no_wandb", action="store_true", help="disable Weights & Biases logging"
+    )
+    parser.add_argument(
+        "--smoke_test",
+        action="store_true",
+        help="2 trials, 2 splits, 1 epoch in a temporary directory, "
+        "wandb offline; checks that the pipeline runs",
+    )
+    return parser.parse_args(argv)
 
-    # choice of the namesubset
-    if args.name_subset in ["1", 1]:
-        name_subset = "FD001"
-    elif args.name_subset in ["2", 2]:
-        name_subset = "FD002"
-    elif args.name_subset in ["3", 3]:
-        name_subset = "FD003"
-    elif args.name_subset in ["4", 4]:
-        name_subset = "FD004"
 
-    if args.focus == "none":
-        focus = None
-    else:
-        focus = args.focus
+def run(
+    name_subset,
+    focus,
+    n_trials=100,
+    epochs=100,
+    n_splits=5,
+    use_wandb=True,
+    path_output=None,
+):
+    """Optimize the hyperparameters, then report and test the best trial."""
+    hpo = HyperparameterOptimization(
+        name_subset, focus, n_trials, epochs, n_splits, use_wandb, path_output
+    )
+    set_random_seed(seed=hpo.seed)
+    hpo.optimize()
+    hpo.report_hpo()
 
-    # name_subset = "FD003"
+
+def main(argv=None):
+    """Entry point."""
+    args = parse_args(argv)
+    name_subset = f"FD00{args.name_subset}"
+    focus = None if args.focus == "none" else args.focus
     print("name_subset:", name_subset)
     print("focus:", focus)
 
-    # hpo
-    n_trials = 100
-    hpo = HyperparameterOptimization(
-        name_subset=name_subset, focus=focus, n_trials=n_trials
-    )
-    set_random_seed(seed=hpo.seed)
+    if not args.smoke_test:
+        run(name_subset, focus, args.n_trials, use_wandb=not args.no_wandb)
+        return
 
-    # perform the hpo
-    hpo.optimize()
-
-    # report the current best trials
-    hpo.report_hpo()
+    # everything (study, checkpoints, wandb files) goes to a temporary directory
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as path_output:
+        os.environ.setdefault("WANDB_MODE", "offline")
+        os.environ["WANDB_DIR"] = path_output
+        run(
+            name_subset,
+            focus,
+            n_trials=2,
+            epochs=1,
+            n_splits=2,
+            use_wandb=not args.no_wandb,
+            path_output=path_output,
+        )
+    print("Smoke test passed.")
 
 
 if __name__ == "__main__":

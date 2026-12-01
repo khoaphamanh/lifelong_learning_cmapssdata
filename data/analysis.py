@@ -1,204 +1,213 @@
-from preprocessing import Preprocessing
-import plotly.graph_objects as go
-from plotly.subplots import make_subplots
-from tabulate import tabulate
-import numpy as np
-from sklearn.preprocessing import StandardScaler
-import pandas as pd
+"""Exploratory tables and plots of the raw CMAPSS data.
+
+Run ``python -m data.analysis`` from the repository root to draw the overview
+plots of all subsets into ``data/saved_plots``.
+"""
+
 import os
 
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+from sklearn.preprocessing import StandardScaler
+from tabulate import tabulate
 
-# Analysis class
+from .preprocessing import Preprocessing
+
+
 class Analysis(Preprocessing):
+    """Summary tables and plotly figures of the raw (not windowed) data."""
+
     def __init__(self):
         super().__init__()
-
-        # directory for saved plots
-        self.directory_saved_plots = "saved_plots"
+        self.path_saved_plots = os.path.join(self.path_data_directory, "saved_plots")
 
     def table_analysis(self):
+        """Summarize every file and the number of cycles per engine.
+
+        Returns:
+            Tuple ``(tabular_file, tabular_unit)`` of formatted tables: one row
+            per file (number of engines, shape) and one column per file (cycles
+            per engine, or the true RUL for the RUL files).
         """
-        create table for analysis
-        """
-        dict_analysis_file = {"name": [], "number_of_unit": [], "shape": []}
-        dict_analysis_unit = {}
+        info_file = {"name": [], "number_of_unit": [], "shape": []}
+        info_unit = {}
 
-        for path_csv_file in self.path_csv_files:
+        for path_csv in self.path_csv_files:
+            df = pd.read_csv(path_csv)
+            name_file = os.path.splitext(os.path.basename(path_csv))[0]
+            info_file["name"].append(name_file)
+            info_file["shape"].append(df.shape)
 
-            # df
-            df = pd.read_csv(path_csv_file)
-
-            # name of csv file
-            name_file = path_csv_file.split("/")[-1].split(".")[0]
-            dict_analysis_file["name"].append(name_file)
-
-            # shape
-            dict_analysis_file["shape"].append(df.shape)
-
-            # number of unit and number instance of each unit
+            # RUL files hold one value per engine, the others one row per cycle
             if name_file.startswith("RUL"):
-                dict_analysis_file["number_of_unit"].append(len(df))
-                dict_analysis_unit[name_file] = df.iloc[:, 0].tolist()
-
+                info_file["number_of_unit"].append(len(df))
+                info_unit[name_file] = df.iloc[:, 0].tolist()
             else:
-                dict_analysis_file["number_of_unit"].append(df.iloc[:, 0].nunique())
-                unit, count = np.unique(df.iloc[:, 0], return_counts=True)
-                dict_analysis_unit[name_file] = count.tolist()
+                info_file["number_of_unit"].append(df.iloc[:, 0].nunique())
+                _, counts = np.unique(df.iloc[:, 0], return_counts=True)
+                info_unit[name_file] = counts.tolist()
 
-        # append to have all same len values for dict_analysis_unit
-        max_len_values_dict_unit = max([len(i) for i in dict_analysis_unit.values()])
-        dict_analysis_unit["1unit"] = list(range(1, max_len_values_dict_unit + 1))
-        for k, v in dict_analysis_unit.items():
-            dict_analysis_unit[k] = v + [None] * (max_len_values_dict_unit - len(v))
-        dict_analysis_unit = {
-            k: dict_analysis_unit[k] for k in sorted(dict_analysis_unit.keys())
+        # pad the columns to equal length, engine number as first column
+        n_rows = max(len(values) for values in info_unit.values())
+        info_unit["1unit"] = list(range(1, n_rows + 1))
+        info_unit = {
+            key: info_unit[key] + [None] * (n_rows - len(info_unit[key]))
+            for key in sorted(info_unit)
         }
 
-        # create tabular
-        tabular_file = tabulate(tabular_data=dict_analysis_file, headers="keys")
-        tabular_unit = tabulate(tabular_data=dict_analysis_unit, headers="keys")
-
-        return tabular_file, tabular_unit
+        return (
+            tabulate(info_file, headers="keys"),
+            tabulate(info_unit, headers="keys"),
+        )
 
     def load_visualize_df(
-        self, name_subset, type_data, engine, feature=None, normalize=False
+        self, name_subset, type_data, engine=None, feature=None, normalize=False
     ):
-        """
-        load the ts given name_subset, type_data, engine, feature, normalize
-        """
-        # load data csv train
-        path_train_csv = os.path.join(
-            self.path_cmapss_directory, f"train_{name_subset}.csv"
-        )
-        df_train = pd.read_csv(path_train_csv).astype(float)
+        """Load the raw data of one subset for plotting.
 
-        # load data csv test
-        path_test_csv = os.path.join(
-            self.path_cmapss_directory, f"test_{name_subset}.csv"
-        )
-        df_test = pd.read_csv(path_test_csv).astype(float)
+        Args:
+            name_subset: Subset name, e.g. ``"FD001"``.
+            type_data: ``"train"`` or ``"test"``.
+            engine: Engine id; ``None`` or ``"all"`` keeps every engine and column.
+            feature: Column number (2-25) to keep for a single engine; ``None``
+                or ``"all"`` keeps every feature.
+            normalize: Standardize the features with train statistics.
 
-        # normalize
+        Returns:
+            Tuple ``(df, rul)``. For a single engine ``df`` holds only feature
+            columns. ``rul`` is 0 for train data, the true RUL of the engine for
+            test data, or the whole RUL data frame when no engine is selected.
+        """
+        df_train = pd.read_csv(self.path_csv("train", name_subset)).astype(float)
+        df_test = pd.read_csv(self.path_csv("test", name_subset)).astype(float)
+
         if normalize:
             scaler = StandardScaler()
             df_train.iloc[:, 2:] = scaler.fit_transform(df_train.iloc[:, 2:])
             df_test.iloc[:, 2:] = scaler.transform(df_test.iloc[:, 2:])
-
-        # check if train or test
         df = df_train if type_data == "train" else df_test
 
-        # # check if plot single or multiple engine
-        if engine not in [None, "all"]:
-            indices_engine = np.where(df.iloc[:, 0] == engine)[0]
-            df = df.iloc[indices_engine, 2:]
-            df = df.iloc[:, [feature - 2]] if feature not in [None, "all"] else df
+        # keep one engine and optionally one feature
+        all_engines = engine in (None, "all")
+        if not all_engines:
+            df = df[df.iloc[:, 0] == engine].iloc[:, 2:]
+            if feature not in (None, "all"):
+                df = df.iloc[:, [feature - 2]]
 
-        # load RUL_name_subset.csv only for test, for train rul = 0
+        # the test series end before failure, the train series at failure
         if type_data == "train":
             rul = 0
         else:
-            path_rul_test = os.path.join(
-                self.path_cmapss_directory, f"RUL_{name_subset}.csv"
-            )
-            df_rul = pd.read_csv(path_rul_test)
-            rul = df_rul.iloc[int(engine) - 1, 0] if engine is not None else df_rul
+            df_rul = pd.read_csv(self.path_csv("RUL", name_subset))
+            rul = df_rul if all_engines else df_rul.iloc[int(engine) - 1, 0]
 
         return df, rul
 
-    def plot_visualize_feature_histogram(
-        self, name_subset, type_data, engine, normalize=False, save=False
-    ):
-        """
-        plot the histogram of each feature
-        """
-        # load df_engine
-        df_engine, rul = self.load_visualize_df(
-            name_subset=name_subset,
-            type_data=type_data,
-            engine=engine,
-            feature=None,
-            normalize=normalize,
-        )
+    def path_plot(self, **parts):
+        """Return the png path in ``saved_plots`` named ``key_value`` for each part."""
+        name = "_".join(f"{key}_{value}" for key, value in parts.items())
+        return os.path.join(self.path_saved_plots, f"{name}.png")
 
-        # plot the histogram
-        rows, cols = 4, 6
-        fig = make_subplots(rows=rows, cols=cols, subplot_titles=df_engine.columns)
-
-        # Add a histogram for each feature
-        for i, col in enumerate(df_engine.columns):
-            r = i // cols + 1  # row index
-            c = i % cols + 1  # col index
-            fig.add_trace(
-                go.Histogram(x=df_engine[col], name=col, showlegend=False), row=r, col=c
-            )
-
-        # title for the plot
-        title = f"Subset {name_subset}, engine {engine}, feature all, normalize {normalize}, n_cycle {len(df_engine)}, RUL {rul}"
-
-        # add layout
-        fig.update_layout(
-            height=1200,
-            width=1800,
-            title_text=title,
-            template="plotly_white",
-        )
-
-        # show the fig or save
+    def show_or_save(self, fig, save, path_plot):
+        """Write ``fig`` to ``path_plot`` if ``save``, else show it."""
         if save:
-            path_name_file = self.create_name(
-                mother_directory=self.path_data_directory,
-                childrend_directory=self.directory_saved_plots,
-                end=self.end_png,
-                name_subset=name_subset,
-                type_data=type_data,
-                engine=engine,
-                normalize=normalize,
-            )
-            fig.write_image(path_name_file)
+            os.makedirs(self.path_saved_plots, exist_ok=True)
+            fig.write_image(path_plot)
         else:
             fig.show()
 
-        return fig
-
-    def plot_visulize_one_unit(
-        self, name_subset, type_data, engine, feature=None, normalize=False, save=False
+    def plot_feature_histogram(
+        self, name_subset, type_data, engine, normalize=False, save=False
     ):
+        """Plot a histogram of every feature of one engine.
+
+        Args:
+            name_subset: Subset name, e.g. ``"FD001"``.
+            type_data: ``"train"`` or ``"test"``.
+            engine: Engine id.
+            normalize: Standardize the features with train statistics.
+            save: Write a png to ``saved_plots`` instead of showing the figure.
+
+        Returns:
+            The plotly figure.
         """
-        plot ts given name_subset, type_data, engine, feature, normalize
-        """
-        # load df_engine
         df_engine, rul = self.load_visualize_df(
+            name_subset, type_data, engine, normalize=normalize
+        )
+
+        rows, cols = 4, 6
+        fig = make_subplots(
+            rows=rows, cols=cols, subplot_titles=list(df_engine.columns)
+        )
+        for i, column in enumerate(df_engine.columns):
+            fig.add_trace(
+                go.Histogram(x=df_engine[column], name=column, showlegend=False),
+                row=i // cols + 1,
+                col=i % cols + 1,
+            )
+
+        fig.update_layout(
+            title_text=(
+                f"Subset {name_subset}, engine {engine}, feature all, normalize "
+                f"{normalize}, n_cycle {len(df_engine)}, RUL {rul}"
+            ),
+            height=1200,
+            width=1800,
+            template="plotly_white",
+        )
+
+        path_plot = self.path_plot(
+            plot="histogram",
             name_subset=name_subset,
             type_data=type_data,
             engine=engine,
-            feature=feature,
             normalize=normalize,
         )
+        self.show_or_save(fig, save, path_plot)
+        return fig
 
-        # plot the image
+    def plot_one_engine(
+        self, name_subset, type_data, engine, feature=None, normalize=False, save=False
+    ):
+        """Plot the features of one engine over its cycles.
+
+        Also prints the columns that are constant for this engine.
+
+        Args:
+            name_subset: Subset name, e.g. ``"FD001"``.
+            type_data: ``"train"`` or ``"test"``.
+            engine: Engine id.
+            feature: Column number (2-25) to plot; ``None`` or ``"all"`` plots all.
+            normalize: Standardize the features with train statistics.
+            save: Write a png to ``saved_plots`` instead of showing the figure.
+
+        Returns:
+            The plotly figure.
+        """
+        df_engine, rul = self.load_visualize_df(
+            name_subset, type_data, engine, feature, normalize
+        )
+        cycles = np.arange(len(df_engine))
+
         fig = go.Figure()
-        cycle = list(range(len(df_engine)))
-
-        for f, c in enumerate(df_engine.columns):
-            value = df_engine[c]
+        for column in df_engine.columns:
             fig.add_trace(
                 go.Scatter(
-                    x=cycle,
-                    y=value,
+                    x=cycles,
+                    y=df_engine[column],
                     mode="markers",
-                    name=f"Feature {c}",
-                    showlegend=True,
+                    name=f"Feature {column}",
                 )
             )
 
-        # RUL
-        feature = "all" if feature == None else feature
-
-        # add layout
-        title = f"Subset {name_subset}, engine {engine}, feature {feature}, normalize {normalize}, n_cycle {len(cycle)}, RUL {rul}"
-
+        feature = "all" if feature is None else feature
         fig.update_layout(
-            title=title,
+            title=(
+                f"Subset {name_subset}, engine {engine}, feature {feature}, normalize "
+                f"{normalize}, n_cycle {len(cycles)}, RUL {rul}"
+            ),
             width=1200,
             height=600,
             xaxis_title="Cycle",
@@ -206,197 +215,122 @@ class Analysis(Preprocessing):
             legend_title="Feature",
             template="plotly_white",
         )
+        print("Constant columns:", list(df_engine.columns[df_engine.nunique() == 1]))
 
-        # check constant column
-        column_constant = df_engine.columns[df_engine.nunique() == 1]
-        print("Constant columns:", list(column_constant))
+        path_plot = self.path_plot(
+            plot="engine",
+            name_subset=name_subset,
+            type_data=type_data,
+            engine=engine,
+            feature=feature,
+            normalize=normalize,
+        )
+        self.show_or_save(fig, save, path_plot)
+        return fig
 
-        # show the image or save
-        if save:
-            path_name_file = self.create_name(
-                mother_directory=self.path_data_directory,
-                childrend_directory=self.directory_saved_plots,
-                end=self.end_png,
-                name_subset=name_subset,
-                type_data=type_data,
-                engine=engine,
-                normalize=normalize,
-                feature=feature,
-            )
-            fig.write_image(path_name_file)
-        else:
-            fig.show()
+    def figure_all_engines_all_features(self, name_subset, type_data, normalize, xaxis):
+        """Build a grid with one subplot per feature and one trace per engine.
+
+        Args:
+            name_subset: Subset name, e.g. ``"FD001"``.
+            type_data: ``"train"`` or ``"test"``.
+            normalize: Standardize the features with train statistics.
+            xaxis: ``"cycle"`` (cycles since start) or ``"RUL"`` (cycles until
+                failure, drawn reversed so that failure is on the right).
+
+        Returns:
+            The plotly figure.
+        """
+        df, rul = self.load_visualize_df(name_subset, type_data, normalize=normalize)
+        features = df.columns[2:]
+        engine_column = df.iloc[:, 0].to_numpy()
+
+        rows, cols = 4, 6
+        fig = make_subplots(
+            rows=rows, cols=cols, subplot_titles=[f"Feature {f}" for f in features]
+        )
+
+        for i, feature in enumerate(features):
+            for engine in pd.unique(engine_column):
+                values = df.loc[engine_column == engine, feature].to_numpy()
+                cycles = np.arange(len(values))
+
+                # RUL axis: cycles until failure, test series end at their true RUL
+                if xaxis == "RUL":
+                    x = cycles[::-1]
+                    if type_data == "test":
+                        x = x + rul.iloc[int(engine) - 1, 0]
+                else:
+                    x = cycles
+
+                show_legend = i == 0 and xaxis == "cycle"
+                fig.add_trace(
+                    go.Scatter(
+                        x=x,
+                        y=values,
+                        mode="markers",
+                        name=f"Engine {int(engine)}" if show_legend else None,
+                        legendgroup=f"engine_{int(engine)}",
+                        text=[str(int(engine))] * len(values),
+                        hovertemplate="Engine %{text}<br>Cycle: %{x}<br>Value: %{y}<extra></extra>",
+                        showlegend=show_legend,
+                        marker=dict(size=2, color="blue" if xaxis == "RUL" else None),
+                    ),
+                    row=i // cols + 1,
+                    col=i % cols + 1,
+                )
+
+        fig.update_layout(
+            height=1200,
+            width=1600,
+            title_text=f"Subset {name_subset}, type {type_data}, feature all, normalize {normalize}",
+            yaxis_title="Value",
+            legend_title="Engine",
+            template="plotly_white",
+        )
+        if xaxis == "RUL":
+            fig.update_xaxes(autorange="reversed")
+            fig.update_xaxes(title_text="RUL", row=rows, col=cols)
 
         return fig
 
-    def plotly_all_engines_all_feature(
-        self,
-        path_name_file: str,
-        name_subset: str,
-        type_data: str,
-        normalize: bool,
-        xaxis: str,
-    ):
-        """
-        plotly to plot all engines and all features, optional
-        """
-
-        # load df_engine
-        df, rul = self.load_visualize_df(
-            name_subset=name_subset,
-            type_data=type_data,
-            engine=None,
-            feature=None,
-            normalize=normalize,
-        )
-
-        # features and engines
-        features = df.columns[2:]
-        engines = df.iloc[:, 0].unique()
-
-        # plot the subplot
-        rows, cols = 4, 6
-        subplot_titles = [f"Feature {f}" for f in features]
-        fig = make_subplots(rows=rows, cols=cols, subplot_titles=subplot_titles)
-
-        # feature loop
-        for i, f in enumerate(features):
-            r = i // cols + 1
-            c = i % cols + 1
-
-            # engine loop
-            for e in engines:
-
-                # find the indices of the engine
-                indices_engine = np.where(df.iloc[:, 0] == e)[0]
-                df_f_e = df.loc[indices_engine, f]
-
-                # Show legend only once per engine
-                show_legend = bool(i == 0) if xaxis == "cycle" else False
-
-                # plot the timeseries for all units and a feature
-                xaxis_value = (
-                    list(range(len(df_f_e)))
-                    if xaxis == "cycle"
-                    else np.flip(list(range(len(df_f_e))), axis=0)
-                )
-                xaxis_value = (
-                    rul.iloc[int(e) - 1, 0] + xaxis_value
-                    if type_data == "test"
-                    else xaxis_value
-                )
-
-                color = "black" if xaxis == "RUL" else None
-                fig.add_trace(
-                    go.Scatter(
-                        x=xaxis_value,
-                        y=df_f_e.values,
-                        mode="markers",
-                        name=f"Engine {int(e)}" if show_legend else None,
-                        legendgroup=f"engine_{int(e)}",
-                        text=[f"Engine {int(e)}"] * len(df_f_e),
-                        hovertemplate="Engine %{text}<br>Cycle: %{x}<br>Value: %{y}<extra></extra>",
-                        showlegend=show_legend,
-                        marker=dict(size=2, color=color),
-                    ),
-                    row=r,
-                    col=c,
-                )
-
-            # tile and fig size
-            title = f"Subset {name_subset}, type {type_data}, feature all, normalize {normalize}"
-            fig.update_layout(
-                height=1200,
-                width=1600,
-                title_text=title,
-                yaxis_title="Value",
-                legend_title="Engine",
-                template="plotly_white",
-            )
-
-            # reverse x-axis for all subplots if xaxis == 'RUL'
-            if xaxis == "RUL":
-                for i in range(len(features)):
-                    axis_name = f"xaxis{i+1}" if i > 0 else "xaxis"
-                    fig["layout"][axis_name]["autorange"] = "reversed"
-                fig.update_xaxes(title_text="RUL", row=rows, col=cols)
-
-        # save the image
-        fig.write_image(path_name_file)
-        print(f"your plot is saved under {path_name_file}")
-
-        return path_name_file
-
-    def plot_visualize_all_engines_all_feature(
+    def plot_all_engines_all_features(
         self, name_subset, type_data, normalize=False, xaxis="cycle"
     ):
+        """Save the all-engines grid as png, drawing it only if it is missing.
+
+        Args:
+            name_subset: Subset name, e.g. ``"FD001"``.
+            type_data: ``"train"`` or ``"test"``.
+            normalize: Standardize the features with train statistics.
+            xaxis: ``"cycle"`` or ``"RUL"``.
+
+        Returns:
+            Path of the png file.
         """
-        plot all the unit and all feature in one subplots, quy style
-        """
-        # get the path of the image
-        path_name_file = self.create_name(
-            mother_directory=self.path_data_directory,
-            childrend_directory=self.directory_saved_plots,
-            end=self.end_png,
+        # "xasis" matches the names of the plots already stored in saved_plots/
+        path_plot = self.path_plot(
             name_subset=name_subset,
             type_data=type_data,
             normalize=normalize,
             xasis=xaxis,
         )
-
-        # check if exist:
-        if os.path.exists(path_name_file):
-            print(f"your plot is saved under {path_name_file}")
-            return path_name_file
-
-        else:
-            # plot the image quy style
-            self.plotly_all_engines_all_feature(
-                path_name_file=path_name_file,
-                name_subset=name_subset,
-                type_data=type_data,
-                normalize=normalize,
-                xaxis=xaxis,
+        if not os.path.exists(path_plot):
+            fig = self.figure_all_engines_all_features(
+                name_subset, type_data, normalize, xaxis
             )
+            self.show_or_save(fig, True, path_plot)
 
-            return path_name_file
+        print(f"your plot is saved under {path_plot}")
+        return path_plot
 
 
 if __name__ == "__main__":
-    print("start this code")
-
-    analyxix = Analysis()
-
-    # text_to_csv = analyxix.text_to_csv()
-
-    # plot_ts = analyxix.plot_visulize_one_unit(
-    #     name_subset="FD004", type_data="test", engine=248, feature=None, normalize=True
-    # )
-
-    # plot_histogram = analyxix.plot_visualize_feature_histogram(
-    #     name_subset="FD001", type_data="train", engine=1, normalize=True
-    # )
-
-    print("start this code anaaa")
-
-    name_subset = analyxix.name_subsets
-    type_data = analyxix.type_data
-    normalize = [True, False]
-    xaxis = ["cycle", "RUL"]
-    for s in name_subset:
-        for t in type_data:
-            for n in normalize:
-                for x in xaxis:
-                    plot_visualize_all_unit_all_feature = (
-                        analyxix.plot_visualize_all_engines_all_feature(
-                            name_subset=s,
-                            type_data=t,
-                            normalize=n,
-                            xaxis=x,
-                        )
+    analysis = Analysis()
+    for name_subset in analysis.name_subsets:
+        for type_data in analysis.type_data:
+            for normalize in (True, False):
+                for xaxis in ("cycle", "RUL"):
+                    analysis.plot_all_engines_all_features(
+                        name_subset, type_data, normalize, xaxis
                     )
-    # plot_visualize_all_unit_all_feature = analyxix.plot_visualize_all_unit_all_feature(
-    #     name_subset=name_subset, type_data=type_data, normalize=True, save=True
-    # )
-
-    print("hello")

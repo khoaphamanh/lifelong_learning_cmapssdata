@@ -1,222 +1,119 @@
-import plotly.graph_objects as go
-from plotly.subplots import make_subplots
-import numpy as np
+"""Plotly figures of the training curves, RUL predictions and latent space.
+
+The plot functions take ``EpochResult`` objects from ``models.train``.
+"""
+
+import io
 import os
+
+import numpy as np
+import plotly.graph_objects as go
 from PIL import Image
+from plotly.subplots import make_subplots
+
+from data.preprocessing import MAX_RUL
+
+# marker symbols, cycled over the engines
+MARKERS = [
+    "circle",
+    "circle-open",
+    "cross",
+    "diamond",
+    "diamond-open",
+    "square",
+    "square-open",
+    "x",
+]
+
+# (loss name, subplot title) of the loss figure, row by row
+LOSS_SUBPLOTS = [
+    ("combined", "Loss Combined"),
+    ("regression", "Loss MAE"),
+    ("rmse", "Loss RMSE"),
+    ("reconstruction", "Loss Reconstruction"),
+    ("kl", "Loss KL"),
+    ("vae", "Loss VAE"),
+]
 
 
 class PlotPlotly:
-    def __init__(self):
+    """Figure helpers used during training.
 
-        self.markers = [
-            "circle",
-            "circle-open",
-            "cross",
-            "diamond",
-            "diamond-open",
-            "square",
-            "square-open",
-            "x",
-        ]
+    Args:
+        path_plots_directory: Directory that ``save_plot`` writes html files to.
+    """
 
-        self.path_models_directory = os.path.dirname(os.path.abspath(__file__))
-        self.path_plots_directory = os.path.join(self.path_models_directory, "plots")
-        os.makedirs(self.path_plots_directory, exist_ok=True)
-
+    def __init__(self, path_plots_directory):
+        self.path_plots_directory = path_plots_directory
         self.height = 1000
         self.width = 1400
 
-    def count_and_indexing_engines(self, array_engines):
-        """
-        count and indexing from array engines
-        array_engines = [0,0,0,0,1,1,1,2,2]
-        count_index = [0 1 2 3 0 1 2 0 1]
-        """
-        count_index = np.zeros_like(array_engines)
-
-        for val in np.unique(array_engines):
-            indices = np.where(array_engines == val)[0]
-            count_index[indices] = np.arange(len(indices))
-
-        return count_index
-
     def save_plot(self, fig, name_plot):
-        """
-        save the plot in plot directory
-        """
-        # path plot
-        path_plot = os.path.join(self.path_plots_directory, f"{name_plot}.html")
-        fig.write_html(path_plot)
+        """Write ``fig`` as ``<name_plot>.html`` to the plots directory."""
+        os.makedirs(self.path_plots_directory, exist_ok=True)
+        fig.write_html(os.path.join(self.path_plots_directory, f"{name_plot}.html"))
 
-    def convert_plotly_to_png(self, fig, name_subset):
+    @staticmethod
+    def to_image(fig):
+        """Render ``fig`` to a PIL image (needs kaleido)."""
+        return Image.open(io.BytesIO(fig.to_image(format="png")))
+
+    @staticmethod
+    def index_within_engine(engines):
+        """Number the samples of each engine in order of appearance.
+
+        Example: engines [0, 0, 0, 1, 1, 2] -> [0, 1, 2, 0, 1, 0].
         """
-        plotly to png and load the image
+        index = np.zeros_like(engines)
+        for engine in np.unique(engines):
+            positions = np.where(engines == engine)[0]
+            index[positions] = np.arange(len(positions))
+        return index
+
+    def plot_loss_train_test(self, history, cv):
+        """Plot the per-epoch losses of the train and evaluation data.
+
+        Args:
+            history: ``{"train": ..., "test": ..., "test_final": ...}``, each
+                mapping a loss name to its per-epoch values. The final-test
+                RMSE is drawn in the RMSE panel when it is not empty.
+            cv: Label the evaluation data as validation.
+
+        Returns:
+            The plotly figure.
         """
-        # save the image
-        path_image = os.path.join(
-            self.path_plots_directory, f"{name_subset}_figure.png"
-        )
-        fig.write_image(path_image)
-
-        # load the image
-        fig = Image.open(path_image)
-
-        # remove the local image
-        if os.path.exists(path_image):
-            os.remove(path_image)
-
-        return fig
-
-    def rmse(self, y_true, y_pred):
-        """
-        calculate the root mean square error
-        """
-        return np.sqrt(np.mean((y_true - y_pred) ** 2))
-
-    def plot_loss_train_test_single_trace(
-        self, fig, list_loss_train, list_loss_test, row, col, list_loss_final_test=None
-    ):
-        """
-        Plot the loss train and test in single trace for a specific subplot (row, col).
-        """
-        # Plot Train Loss
-        fig.add_trace(
-            go.Scatter(
-                x=np.arange(len(list_loss_train)),
-                y=list_loss_train,
-                mode="lines+markers",
-                name="Train",
-                legendgroup="Train",
-                line=dict(color="blue"),
-                marker=dict(symbol=self.markers[0], color="blue"),
-                showlegend=True if col == 1 and row == 1 else False,
-            ),
-            row=row,
-            col=col,
-        )
-
-        # Plot Test Loss
-        fig.add_trace(
-            go.Scatter(
-                x=np.arange(len(list_loss_test)),
-                y=list_loss_test,
-                mode="lines+markers",
-                name="Test",
-                legendgroup="Test",
-                line=dict(color="red"),
-                marker=dict(symbol=self.markers[0], color="red"),
-                showlegend=True if col == 1 and row == 1 else False,
-            ),
-            row=row,
-            col=col,
-        )
-
-        # plot final test
-        if list_loss_final_test is not None:
-            fig.add_trace(
-                go.Scatter(
-                    x=np.arange(len(list_loss_final_test)),
-                    y=list_loss_final_test,
-                    mode="lines+markers",
-                    name="Test Final",
-                    legendgroup="Test Final",
-                    line=dict(color="orange"),
-                    marker=dict(symbol=self.markers[0], color="orange"),
-                    showlegend=True,
-                ),
-                row=row,
-                col=col,
-            )
-
-        return fig
-
-    def plot_loss_train_test(
-        self,
-        list_loss_combined_train,
-        list_loss_combined_test,
-        list_loss_regression_train,
-        list_loss_regression_test,
-        list_loss_rmse_train,
-        list_loss_rmse_test,
-        list_loss_rmse_final_test,
-        list_loss_vae_train,
-        list_loss_vae_test,
-        list_loss_reconstruction_train,
-        list_loss_reconstruction_test,
-        list_loss_kl_train,
-        list_loss_kl_test,
-        cv,
-        name_subset,
-    ):
-        """
-        plot the loss train and test
-        """
-        # create subplots
+        name_eval = "Val" if cv else "Test"
         fig = make_subplots(
-            rows=2,
-            cols=3,
-            subplot_titles=[
-                "Loss Combined",
-                "Loss MAE",
-                "Loss RMSE",
-                "Loss Reconstruction",
-                "Loss KL",
-                "Loss VAE",
-            ],
+            rows=2, cols=3, subplot_titles=[t for _, t in LOSS_SUBPLOTS]
         )
 
-        # plot regression loss
-        self.plot_loss_train_test_single_trace(
-            fig,
-            list_loss_combined_train,
-            list_loss_combined_test,
-            row=1,
-            col=1,
-        )
-        self.plot_loss_train_test_single_trace(
-            fig,
-            list_loss_regression_train,
-            list_loss_regression_test,
-            row=1,
-            col=2,
-        )
-        self.plot_loss_train_test_single_trace(
-            fig,
-            list_loss_rmse_train,
-            list_loss_rmse_test,
-            row=1,
-            col=3,
-            list_loss_final_test=list_loss_rmse_final_test,
-        )
+        for i, (name, _) in enumerate(LOSS_SUBPLOTS):
+            row, col = i // 3 + 1, i % 3 + 1
+            traces = [
+                ("Train", "blue", history["train"][name]),
+                (name_eval, "red", history["test"][name]),
+            ]
+            if name == "rmse" and history["test_final"]["rmse"]:
+                traces.append(("Test Final", "orange", history["test_final"]["rmse"]))
 
-        # plot vae loss
-        self.plot_loss_train_test_single_trace(
-            fig,
-            list_loss_reconstruction_train,
-            list_loss_reconstruction_test,
-            row=2,
-            col=1,
-        )
-        self.plot_loss_train_test_single_trace(
-            fig,
-            list_loss_kl_train,
-            list_loss_kl_test,
-            row=2,
-            col=2,
-        )
+            for label, color, values in traces:
+                fig.add_trace(
+                    go.Scatter(
+                        x=np.arange(len(values)),
+                        y=values,
+                        mode="lines+markers",
+                        name=label,
+                        legendgroup=label,
+                        line=dict(color=color),
+                        marker=dict(symbol=MARKERS[0], color=color),
+                        showlegend=(row, col) == (1, 1) or label == "Test Final",
+                    ),
+                    row=row,
+                    col=col,
+                )
 
-        self.plot_loss_train_test_single_trace(
-            fig,
-            list_loss_vae_train,
-            list_loss_vae_test,
-            row=2,
-            col=3,
-        )
-
-        # Update layout
-        title_text = "Loss Train and Test" if not cv else "Loss Train and Val"
         fig.update_layout(
-            title_text=title_text,
+            title_text=f"Loss Train and {name_eval}",
             height=self.height,
             width=self.width,
             showlegend=True,
@@ -224,54 +121,29 @@ class PlotPlotly:
         )
         fig.update_xaxes(title_text="Epochs")
         fig.update_yaxes(title_text="Loss")
-
-        # png format for cv
-        if cv:
-            fig = self.convert_plotly_to_png(fig=fig, name_subset=name_subset)
-
         return fig
 
-    def plot_rul_prediction_single_trace(
-        self,
-        fig,
-        array_engines,
-        array_y_pred,
-        array_y_true,
-        type,
-        col,
-        row,
-    ):
-        """
-        plot the single trace of the rul prediction with x is n_instances and y is rul true/pred
-        """
-        # sort the arrays with descending order of array true and sort the array pred like this order
-        indices_desc = np.argsort(-array_y_true)
-        array_y_true = array_y_true[indices_desc]
-        array_y_pred = array_y_pred[indices_desc]
+    def add_rul_traces(self, fig, result, label, color, col):
+        """Add predicted and true RUL of one ``EpochResult``, sorted by true RUL."""
+        order = np.argsort(-result.y_true)
+        engines = result.engines[order]
+        y_true = result.y_true[order]
+        y_pred = result.y_pred[order]
+        x = np.arange(len(y_true))
 
-        # array engines and
-        array_engines = array_engines[indices_desc]
-        count_indexing = self.count_and_indexing_engines(array_engines=array_engines)
-
-        # color
-        color_pred = "blue" if type == "Train" else "red"
-
-        # plot rul train pred
         customdata = np.stack(
-            [array_engines, count_indexing, array_y_true, array_y_pred],
+            [engines, self.index_within_engine(engines), y_true, y_pred],
             axis=-1,
             dtype=np.float32,
         )
-
         fig.add_trace(
             go.Scatter(
-                x=np.arange(len(array_y_pred)),
-                y=array_y_pred,
+                x=x,
+                y=y_pred,
                 mode="lines",
-                name=f"RUL {type}",
-                legendgroup=type,
-                line=dict(color=color_pred),
-                showlegend=True,
+                name=f"RUL {label}",
+                legendgroup=label,
+                line=dict(color=color),
                 customdata=customdata,
                 hovertemplate=(
                     "Engine: %{customdata[0]:d}<br>"
@@ -280,80 +152,52 @@ class PlotPlotly:
                     "RUL Pred: %{customdata[3]:.2f}<extra></extra>"
                 ),
             ),
-            row=row,
+            row=1,
             col=col,
         )
-
-        # plot rul train true
         fig.add_trace(
             go.Scatter(
-                x=np.arange(len(array_y_true)),
-                y=array_y_true,
+                x=x,
+                y=y_true,
                 mode="lines",
                 name="RUL True",
                 legendgroup="RUL True",
                 line=dict(color="black"),
-                showlegend=True if col == 1 and row == 1 else False,
+                showlegend=col == 1,
                 hoverinfo="skip",
             ),
-            row=row,
+            row=1,
             col=col,
         )
 
-    def plot_rul_prediction(
-        self,
-        array_y_pred_train,
-        array_y_true_train,
-        array_y_pred_test,
-        array_y_true_test,
-        array_engines_train,
-        array_engines_test,
-        cv,
-        loss_rmse_total_train,
-        loss_rmse_total_test,
-        name_subset,
-        loss_rmse_total_final_test=None,
-    ):
+    def plot_rul_prediction(self, train, test, cv, rmse_test_final=None):
+        """Plot predicted and true RUL of every window, sorted by true RUL.
+
+        Args:
+            train: ``EpochResult`` of the train data.
+            test: ``EpochResult`` of the test (or validation) data.
+            cv: Label the evaluation data as validation.
+            rmse_test_final: Final-test RMSE shown in the title.
+
+        Returns:
+            The plotly figure.
         """
-        plot the rul true and prediction
-        """
-        # create subplots
+        name_eval = "Val" if cv else "Test"
         fig = make_subplots(
-            rows=1,
-            cols=2,
-            subplot_titles=(
-                ["RUL train", "RUL test"] if not cv else ["RUL train", "RUL val"]
-            ),
+            rows=1, cols=2, subplot_titles=["RUL train", f"RUL {name_eval.lower()}"]
         )
+        self.add_rul_traces(fig, train, "Train", "blue", col=1)
+        self.add_rul_traces(fig, test, name_eval, "red", col=2)
 
-        self.plot_rul_prediction_single_trace(
-            fig=fig,
-            array_engines=array_engines_train,
-            array_y_pred=array_y_pred_train,
-            array_y_true=array_y_true_train,
-            type="Train",
-            row=1,
-            col=1,
+        title = (
+            f"RUL Predictions, RMSE Train {train.losses['rmse']:.4f}, "
+            f"RMSE {name_eval} {test.losses['rmse']:.4f}"
         )
-
-        self.plot_rul_prediction_single_trace(
-            fig=fig,
-            array_engines=array_engines_test,
-            array_y_pred=array_y_pred_test,
-            array_y_true=array_y_true_test,
-            type="Test",
-            row=1,
-            col=2,
-        )
-
-        # Update layout
-        if not cv:
-            titel = f"RUL Predictions, RMSE Train {loss_rmse_total_train:.4f}, RMSE Test {loss_rmse_total_test:.4f}, RMSE Final {loss_rmse_total_final_test:.4f}"
-        else:
-            titel = f"RUL Predictions, RMSE Train {loss_rmse_total_train:.4f}, RMSE Val {loss_rmse_total_test:.4f}"
+        if rmse_test_final is not None:
+            title += f", RMSE Final {rmse_test_final:.4f}"
 
         fig.update_layout(
-            title_text=titel,
+            title_text=title,
             height=self.height,
             width=self.width,
             showlegend=True,
@@ -361,181 +205,91 @@ class PlotPlotly:
         )
         fig.update_xaxes(title_text="Index")
         fig.update_yaxes(title_text="RUL")
-
-        # png format for cv
-        if cv:
-            fig = self.convert_plotly_to_png(fig=fig, name_subset=name_subset)
-
         return fig
 
-    def plot_z_train_test_single_trace(
-        self,
-        fig,
-        d_z,
-        array_engines,
-        array_y_pred,
-        array_y_true,
-        array_z,
-        row,
-        col,
-        value_color_true=True,
-    ):
-        """
-        Plot the z latent space for train and test in single trace.
-        """
-        # engines
-        engines = np.unique(array_engines)
+    def add_z_traces(self, fig, result, label, row, compressed, color_true):
+        """Add one scatter trace per engine with the latent vectors of a result."""
+        z = result.z_compressed if compressed else result.z
+        d_z = z.shape[1]
+        color_values = result.y_true if color_true else result.y_pred
 
-        # define settings
-        mode = "markers"
-        colorscale = "Viridis"
-        line = dict(color="black")
-        x_colorbar = 1.25
-        y_colorbar = 0.5
-        len_colorbar = 1.05
-        thickness_colorbar = 15
-        titel_colorbar = "RUL"
-        cmin = 0
-        cmax = 125
+        for i, engine in enumerate(np.unique(result.engines)):
+            mask = result.engines == engine
 
-        # plot all engines in the same fig trace
-        for i, eng in enumerate(engines):
-
-            # indices of each engine
-            indices_engines = np.where(array_engines == eng)[0]
-
-            # data selection
-            array_engines_eng = array_engines[indices_engines]
-            array_y_pred_eng = array_y_pred[indices_engines]
-            array_y_true_eng = array_y_true[indices_engines]
-            array_z_eng = array_z[indices_engines]
-
-            # scatter data
-            customdata = np.stack(
-                [array_engines_eng, array_y_true_eng, array_y_pred_eng], axis=-1
-            )
-            kind_data = "Train" if row == 1 else "Test"
-            name = f"{kind_data} Engine {int(eng)}"
-            x = array_z_eng[:, 0]
-            y = array_z_eng[:, 1]
-            z = array_z_eng[:, 2] if d_z == 3 else None
-
-            # one colorbar only for first engine
-            show_colorbar = i == 0
-            value_color = array_y_true_eng if value_color_true else array_y_pred_eng
+            # one shared colorbar, attached to the first engine
             marker = dict(
                 size=5,
-                color=value_color,
-                colorscale=colorscale,
-                symbol=self.markers[int(eng % len(self.markers))],
-                cmin=cmin,
-                cmax=cmax,
-                showscale=show_colorbar,
+                color=color_values[mask],
+                colorscale="Viridis",
+                symbol=MARKERS[int(engine % len(MARKERS))],
+                cmin=0,
+                cmax=MAX_RUL,
+                showscale=i == 0,
             )
-
-            if show_colorbar:
+            if i == 0:
                 marker["colorbar"] = dict(
-                    title=titel_colorbar,
-                    x=x_colorbar,
-                    y=y_colorbar,
-                    len=len_colorbar,
-                    thickness=thickness_colorbar,
+                    title="RUL", x=1.25, y=0.5, len=1.05, thickness=15
                 )
 
-            if d_z == 3:
+            trace = dict(
+                x=z[mask, 0],
+                y=z[mask, 1],
+                mode="markers",
+                marker=marker,
+                customdata=np.stack(
+                    [result.engines[mask], result.y_true[mask], result.y_pred[mask]],
+                    axis=-1,
+                ),
+                line=dict(color="black"),
+                name=f"{label} Engine {int(engine)}",
+            )
+            hover_rul = "rul_true: %{customdata[1]}<br>rul_pred: %{customdata[2]}<extra></extra>"
+            if d_z == 2:
+                hover = "Engine: %{customdata[0]}<br>dim1: %{x}<br>dim2: %{y}<br>"
+                fig.add_trace(
+                    go.Scatter(**trace, hovertemplate=hover + hover_rul), row=row, col=1
+                )
+            elif d_z == 3:
+                hover = "Engine: %{customdata[0]}<br>dim1: %{x}<br>dim2: %{y}<br>dim3: %{z}<br>"
                 fig.add_trace(
                     go.Scatter3d(
-                        x=x,
-                        y=y,
-                        z=z,
-                        mode=mode,
-                        marker=marker,
-                        customdata=customdata,
-                        line=line,
-                        name=name,
-                        hovertemplate="Engine: %{customdata[0]}<br>dim1: %{x}<br>dim2: %{y}<br>dim3: %{z}<br>rul_true: %{customdata[1]}<br>rul_pred: %{customdata[2]}<extra></extra>",
+                        **trace, z=z[mask, 2], hovertemplate=hover + hover_rul
                     ),
                     row=row,
-                    col=col,
-                )
-            elif d_z == 2:
-                fig.add_trace(
-                    go.Scatter(
-                        x=x,
-                        y=y,
-                        mode=mode,
-                        marker=marker,
-                        customdata=customdata,
-                        line=line,
-                        name=name,
-                        hovertemplate="Engine: %{customdata[0]}<br>dim1: %{x}<br>dim2: %{y}<br>rul_true: %{customdata[1]}<br>rul_pred: %{customdata[2]}<extra></extra>",
-                    ),
-                    row=row,
-                    col=col,
+                    col=1,
                 )
 
-    def plot_z_train_test(
-        self,
-        d_z,
-        array_engines_train,
-        array_y_pred_train,
-        array_y_true_train,
-        array_z_train,
-        array_engines_test,
-        array_y_pred_test,
-        array_y_true_test,
-        array_z_test,
-        cv,
-        value_color_true,
-        name_subset,
-    ):
+    def plot_z_train_test(self, train, test, cv, compressed=False, color_true=True):
+        """Scatter the latent vectors of train and test data, one trace per engine.
+
+        Only 2- and 3-dimensional latent spaces are drawn.
+
+        Args:
+            train: ``EpochResult`` of the train data.
+            test: ``EpochResult`` of the test (or validation) data.
+            cv: Label the evaluation data as validation.
+            compressed: Plot ``z`` after the optional tanh instead of the raw ``z``.
+            color_true: Color by the true RUL instead of the predicted RUL.
+
+        Returns:
+            The plotly figure.
         """
-        plot the z latent space for train and test
-        """
-        # create subplots
-        scatter = "scatter" if d_z == 2 else "scatter3d"
+        name_eval = "Val" if cv else "Test"
+        scatter_type = "scatter" if train.z.shape[1] == 2 else "scatter3d"
         fig = make_subplots(
             rows=2,
             cols=1,
-            specs=[[{"type": scatter}], [{"type": scatter}]],
-            subplot_titles=("Train z", "Test z") if not cv else ("Train z", "Val z"),
+            specs=[[{"type": scatter_type}], [{"type": scatter_type}]],
+            subplot_titles=("Train z", f"{name_eval} z"),
         )
+        self.add_z_traces(fig, train, "Train", 1, compressed, color_true)
+        self.add_z_traces(fig, test, name_eval, 2, compressed, color_true)
 
-        # add trace
-        self.plot_z_train_test_single_trace(
-            fig=fig,
-            d_z=d_z,
-            array_engines=array_engines_train,
-            array_y_pred=array_y_pred_train,
-            array_y_true=array_y_true_train,
-            array_z=array_z_train,
-            value_color_true=value_color_true,
-            row=1,
-            col=1,
-        )
-        self.plot_z_train_test_single_trace(
-            fig=fig,
-            d_z=d_z,
-            array_engines=array_engines_test,
-            array_y_pred=array_y_pred_test,
-            array_y_true=array_y_true_test,
-            array_z=array_z_test,
-            value_color_true=value_color_true,
-            row=2,
-            col=1,
-        )
-
-        # Update layout
         fig.update_layout(
-            title_text="z",
+            title_text="z_" if compressed else "z",
             height=self.height,
             width=self.width,
             showlegend=True,
             template="plotly_white",
         )
-
-        # png format for cv
-        if cv:
-            fig = self.convert_plotly_to_png(fig=fig, name_subset=name_subset)
-
         return fig
