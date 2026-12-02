@@ -7,7 +7,7 @@ In this work, we experiment with transformer models on regression, reconstructio
 The dataset we use in this work is CMAPSSData, which can be found at this [link](https://data.nasa.gov/dataset/cmapss-jet-engine-simulated-data). However, you don't need to download it manually, as the data will be automatically downloaded when you run our code. All data are saved under data/CMAPSSData.
 The dataset consists of four subsets: FD001, FD002, FD003, and FD004. Each subset contains a total of 26 columns: the first column indicates the engine, the second column represents the cycle, columns 3 to 5 are operational settings, and the remaining columns are sensor measurements.
 The training data contains the full time series from the start of life to the end of life for each engine. However, in the test data, the time series for each engine is truncated towards the end, and the labels represent the Remaining Useful Life (RUL) for the respective engines.
-To visualize data, please run the file data/visualize.ipynb.
+To explore the data interactively, start the dashboard with `python -m data.visualize` (see [Data visualization](#data-visualization)).
 
 ## Prepreprocessing
 
@@ -83,11 +83,28 @@ cd path/to/your/directory
 git clone git@github.com:khoaphamanh/lifelong_learning_cmapssdata.git
 cd lifelong_learning_cmapssdata
 ```
-Next, install Anaconda/Miniconda, then create and activate the environment (works on macOS, Linux and Windows; on Linux the CUDA build of PyTorch is installed):
+The project uses **Python 3.11** (pinned in `environment.yml`). Install Anaconda/Miniconda, then create and activate the environment (works on macOS, Linux and Windows; on Linux the CUDA build of PyTorch is installed):
 ```bash
 conda env create -f environment.yml
 conda activate cmapss
+python --version  # Python 3.11.x
 ```
+
+### Data visualization
+
+The raw data can be explored in a [Panel](https://panel.holoviz.org) dashboard with interactive [Plotly](https://plotly.com/python/) figures. Run it from the repository root; it opens at http://localhost:5006:
+```bash
+python -m data.visualize                      # opens a browser tab
+python -m data.visualize --port 5007 --no_show
+```
+
+The sidebar selects the subset, train or test data, engine, feature, x-axis (`cycle` since the start or `RUL`, the cycles until failure) and whether the features are normalized with the train statistics. The tabs show:
+
+- **Engine**: every feature of the selected engine over its cycles, their histograms, the features that stay constant and the raw values.
+- **All engines**: the same features for all engines of the subset, with the selected engine highlighted.
+- **Files**: the number of engines and shape of every file, and the cycles per engine.
+
+Every figure can be downloaded as png with the camera button in its toolbar.
 
 ### Usage
 
@@ -143,8 +160,6 @@ When you run the code, the script will:
 3. Report the **best trial**. With focus `reg` it then reports the test RMSE of the cross-validation models of the best trial (Test Final HPO) and of a model retrained with the best hyperparameters (Test Final Retrain). With focus `none` or `vae` it lists the Pareto-optimal trials.
 
 All trials are exported to `models/pretrained_models/FD00x/cv_FD00x.csv`, next to the checkpoints of every split (`trial_<n>_index_split_<k>.pth`) and of the retrained model (`final_model.pth`).
-
-To redraw the data overview plots in `data/saved_plots`, run `python -m data.analysis`.
 
 ## Future Work
 
