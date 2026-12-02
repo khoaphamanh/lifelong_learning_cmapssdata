@@ -188,4 +188,4 @@ These two objectives conflict fundamentally, making joint optimization unstable.
 Finally, we train a new regression model using the generated windows and their corresponding labels, then validate it on the real test data.
 
 The central research question is:
-- Can a model trained on synthetic windows — generated only from the limited embedding statistics of Stage 1, achieve strong performance on real-world test data?
+- Can a model trained on synthetic windows generated only from the limited embedding statistics of Stage 1, achieve strong performance on real-world test data?
