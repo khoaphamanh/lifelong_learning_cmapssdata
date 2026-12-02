@@ -14,15 +14,19 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 from sklearn.preprocessing import StandardScaler
 
-from .preprocessing import Preprocessing
+from .preprocessing import MAX_RUL, Preprocessing
 
 # feature columns of the raw files: operational settings (2-4) and sensors
 FEATURES = [str(column) for column in range(2, 26)]
 
-# the selected engine in one hue; all other engines are too many to tell apart
-# by color, so they share a neutral context color and the hover names them
-COLOR_ENGINE = "#257de0"
-COLOR_CONTEXT = "#8a8a8a"
+# dots are colored by cycle or RUL from purple (low) to yellow (high); viridis
+# is perceptually uniform, colorblind safe and colors RUL in models/plot_plotly.py
+COLORSCALE = "Viridis"
+# the selected engine above all engines, in a hue outside viridis that stays
+# distinct from it for color blind viewers (orange does not, next to the green)
+COLOR_ENGINE = "#ec4647"
+# histogram bars
+COLOR_BARS = "#257de0"
 
 # subplots per row of the feature grids and height of one row in px
 GRID_COLS = 6
@@ -148,6 +152,7 @@ class Analysis(Preprocessing):
         feature="all",
         normalize=False,
         xaxis="cycle",
+        color="RUL",
         all_engines=False,
     ):
         """Plot the features of one engine over its cycles, one subplot each.
@@ -160,7 +165,10 @@ class Analysis(Preprocessing):
             normalize: Standardize the features with train statistics.
             xaxis: ``"cycle"`` (cycles since start) or ``"RUL"`` (cycles until
                 failure, drawn reversed so that failure is on the right).
-            all_engines: Also draw every engine of the subset behind it.
+            color: Color the dots by ``"cycle"`` or ``"RUL"``, with a colorbar.
+                The RUL scale ends at ``MAX_RUL``, the cap of the RUL labels.
+            all_engines: Color every engine of the subset instead, and draw the
+                selected engine above them in one hue.
 
         Returns:
             The plotly figure.
@@ -173,50 +181,73 @@ class Analysis(Preprocessing):
             f"{df_engine['RUL'].iloc[-1]}, normalize {normalize}"
         )
         fig, features, positions = self.feature_grid(feature, title)
-        label = "Cycle" if xaxis == "cycle" else "RUL"
+        labels = {"cycle": "Cycle", "RUL": "RUL"}
 
+        # one color scale for all subplots, its colorbar drawn once
+        if color == "RUL":
+            ticks = list(range(0, MAX_RUL + 1, 25))
+            ticktext = [str(t) for t in ticks[:-1]] + [f"≥{MAX_RUL}"]
+            colorbar = dict(title="RUL", tickvals=ticks, ticktext=ticktext)
+            cmax = MAX_RUL
+        else:
+            colorbar = dict(title="Cycle")
+            cmax = int(df["cycle"].max())
+        # fixed height at the top, so that it is in view next to the first row
+        colorbar.update(lenmode="pixels", len=300, y=1, yanchor="top")
+        scale = dict(colorscale=COLORSCALE, cmin=0, cmax=cmax, colorbar=colorbar)
+
+        def hover(engine_text, color_text):
+            """Hover label; the color value is left out when it is the x value."""
+            color_line = "" if color == xaxis else f"{labels[color]} {color_text}<br>"
+            return (
+                f"Engine {engine_text}<br>{labels[xaxis]} %{{x}}<br>{color_line}"
+                "Value %{y:.4g}<extra></extra>"
+            )
+
+        # WebGL keeps the up to ~54k points per subplot responsive; markers,
+        # not lines: FD002 and FD004 jump between operating conditions
+        df_colored = df if all_engines else df_engine
         for i, (column, (row, col)) in enumerate(zip(features, positions)):
-            # WebGL keeps the up to ~54k points per subplot responsive
-            if all_engines:
-                fig.add_trace(
-                    go.Scattergl(
-                        x=df[xaxis].to_numpy(np.int32),
-                        y=df[column].to_numpy(np.float32),
-                        customdata=df["engine"].to_numpy(np.int32),
-                        mode="markers",
-                        name="All engines",
-                        legendgroup="all",
-                        showlegend=i == 0,
-                        marker=dict(size=3, color=COLOR_CONTEXT, opacity=0.3),
-                        hovertemplate=(
-                            f"Engine %{{customdata}}<br>{label} %{{x}}<br>"
-                            "Value %{y:.4g}<extra></extra>"
-                        ),
-                    ),
-                    row=row,
-                    col=col,
-                )
-            # markers, not lines: FD002 and FD004 jump between operating
-            # conditions; WebGL too, so that it is drawn above all engines
             fig.add_trace(
                 go.Scattergl(
-                    x=df_engine[xaxis],
-                    y=df_engine[column],
+                    x=df_colored[xaxis].to_numpy(np.int32),
+                    y=df_colored[column].to_numpy(np.float32),
+                    customdata=df_colored["engine"].to_numpy(np.int32),
                     mode="markers",
-                    name=f"Engine {engine}",
-                    legendgroup="engine",
+                    name="All engines" if all_engines else f"Engine {engine}",
+                    legendgroup="colored",
                     showlegend=all_engines and i == 0,
-                    marker=dict(size=5, color=COLOR_ENGINE),
-                    hovertemplate=(
-                        f"Engine {engine}<br>{label} %{{x}}<br>"
-                        "Value %{y:.4g}<extra></extra>"
+                    marker=dict(
+                        size=3 if all_engines else 5,
+                        opacity=0.5 if all_engines else 1,
+                        color=df_colored[color].to_numpy(np.int32),
+                        showscale=i == 0,
+                        **scale,
                     ),
+                    hovertemplate=hover("%{customdata}", "%{marker.color}"),
                 ),
                 row=row,
                 col=col,
             )
+            # WebGL traces are drawn in order, so the engine lies above the rest
+            if all_engines:
+                fig.add_trace(
+                    go.Scattergl(
+                        x=df_engine[xaxis],
+                        y=df_engine[column],
+                        customdata=df_engine[color],
+                        mode="markers",
+                        name=f"Engine {engine}",
+                        legendgroup="engine",
+                        showlegend=i == 0,
+                        marker=dict(size=5, color=COLOR_ENGINE),
+                        hovertemplate=hover(engine, "%{customdata}"),
+                    ),
+                    row=row,
+                    col=col,
+                )
 
-        fig.update_xaxes(title_text=label, row=positions[-1][0])
+        fig.update_xaxes(title_text=labels[xaxis], row=positions[-1][0])
         if xaxis == "RUL":
             fig.update_xaxes(autorange="reversed")
         return fig
@@ -245,7 +276,7 @@ class Analysis(Preprocessing):
                 go.Histogram(
                     x=df_engine[column],
                     showlegend=False,
-                    marker=dict(color=COLOR_ENGINE),
+                    marker=dict(color=COLOR_BARS),
                     hovertemplate="Value %{x}<br>Cycles %{y}<extra></extra>",
                 ),
                 row=row,

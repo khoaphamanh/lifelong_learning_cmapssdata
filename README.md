@@ -87,18 +87,19 @@ The project uses **Python 3.11** (pinned in `environment.yml`). Install Anaconda
 ```bash
 conda env create -f environment.yml
 conda activate cmapss
-python --version  # Python 3.11.x
+python --version
 ```
+The last command should print `Python 3.11.x`.
 
 ### Data visualization
 
-The raw data can be explored in a [Panel](https://panel.holoviz.org) dashboard with interactive [Plotly](https://plotly.com/python/) figures. Run it from the repository root; it opens at http://localhost:5006:
+The raw data can be explored in a [Panel](https://panel.holoviz.org) dashboard with interactive [Plotly](https://plotly.com/python/) figures. Run it from the repository root; it opens http://localhost:5006 in a browser tab:
 ```bash
-python -m data.visualize                      # opens a browser tab
-python -m data.visualize --port 5007 --no_show
+python -m data.visualize
 ```
+To use another port without opening a browser tab, run `python -m data.visualize --port 5007 --no_show`.
 
-The sidebar selects the subset, train or test data, engine, feature, x-axis (`cycle` since the start or `RUL`, the cycles until failure) and whether the features are normalized with the train statistics. The tabs show:
+The sidebar selects the subset, train or test data, engine, feature, x-axis (`cycle` since the start or `RUL`, the cycles until failure), the color of the dots (`RUL` or `cycle`, from purple for low to yellow for high values, with a colorbar; RUL above 125, the cap of the training labels, is yellow) and whether the features are normalized with the train statistics. The tabs show:
 
 - **Engine**: every feature of the selected engine over its cycles, their histograms, the features that stay constant and the raw values.
 - **All engines**: the same features for all engines of the subset, with the selected engine highlighted.

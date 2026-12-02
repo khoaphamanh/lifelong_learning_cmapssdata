@@ -17,6 +17,9 @@ SIDEBAR_HELP = """
 **x-axis**: *cycle* counts from the first cycle, *RUL* counts the cycles until
 failure (reversed, failure on the right). Test series end at their true RUL.
 
+**Color** of the dots: *RUL* or *cycle*, from purple (low) to yellow (high),
+see the colorbar. RUL above 125, the cap of the training labels, is yellow.
+
 **Normalize** standardizes every feature with the statistics of the train file.
 
 Each figure has a camera button to download it as png.
@@ -42,6 +45,7 @@ def create_app(analysis):
     engine = pn.widgets.Select(name="Engine")
     feature = pn.widgets.Select(name="Feature", options=["all", *FEATURES])
     xaxis = pn.widgets.Select(name="x-axis", options=["cycle", "RUL"])
+    color = pn.widgets.Select(name="Color", options=["RUL", "cycle"])
     normalize = pn.widgets.Checkbox(name="Normalize", value=True)
 
     # the engine value is (subset, type_data, engine id), so a new subset or data
@@ -60,14 +64,20 @@ def create_app(analysis):
     type_data.param.watch(update_engines, "value")
     update_engines()
 
-    def engine_view(engine, feature, normalize, xaxis):
+    def engine_view(engine, feature, normalize, xaxis, color):
         name_subset, type_data, engine = engine
         constant = analysis.constant_features(name_subset, type_data, engine)
         df_engine = analysis.engine_df(name_subset, type_data, engine, normalize)
         return pn.Column(
             plotly_pane(
                 analysis.figure_series(
-                    name_subset, type_data, engine, feature, normalize, xaxis
+                    name_subset,
+                    type_data,
+                    engine,
+                    feature,
+                    normalize,
+                    xaxis=xaxis,
+                    color=color,
                 )
             ),
             pn.pane.Markdown(
@@ -83,16 +93,23 @@ def create_app(analysis):
             table(df_engine, show_index=False),
         )
 
-    def all_engines_view(engine, feature, normalize, xaxis):
+    def all_engines_view(engine, feature, normalize, xaxis, color):
         name_subset, type_data, engine = engine
         return plotly_pane(
             analysis.figure_series(
-                name_subset, type_data, engine, feature, normalize, xaxis, True
+                name_subset,
+                type_data,
+                engine,
+                feature,
+                normalize,
+                xaxis=xaxis,
+                color=color,
+                all_engines=True,
             )
         )
 
     df_file, df_unit = analysis.table_analysis()
-    filters = (engine, feature, normalize, xaxis)
+    filters = (engine, feature, normalize, xaxis, color)
 
     # dynamic: only the open tab is rendered in the browser;
     # lazy: a view is computed the first time its tab is opened
@@ -115,7 +132,16 @@ def create_app(analysis):
 
     return pn.template.FastListTemplate(
         title="CMAPSS data",
-        sidebar=[subset, type_data, engine, feature, xaxis, normalize, SIDEBAR_HELP],
+        sidebar=[
+            subset,
+            type_data,
+            engine,
+            feature,
+            xaxis,
+            color,
+            normalize,
+            SIDEBAR_HELP,
+        ],
         main=[tabs],
         theme_toggle=False,
     )
